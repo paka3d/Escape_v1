@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESCAPE FROM NEW YORK — 3D Adventure Boardgame</title>
+<style>
+  :root {
+    --gold: #d9a520;
+    --gold-hi: #f3d98b;
+    --red: #ff5a4a;
+    --green: #39d97a;
+    --blue: #53a8ff;
+    --bg: #05070c;
+    --panel: rgba(10, 14, 22, 0.88);
+    --panel-line: rgba(217, 165, 32, 0.35);
+    --text: #e8ecf2;
+    --dim: #8b95a5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .hidden { display: none !important; }
+  .dim { color: var(--dim); font-size: 0.85em; }
+
+  /* ============ 3D SCENE ============ */
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; }
+
+  /* ============ TOP BAR ============ */
+  #topbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 52px;
+    display: flex; align-items: center; gap: 14px; padding: 0 16px;
+    background: linear-gradient(180deg, rgba(6,9,14,0.92), rgba(6,9,14,0.55));
+    border-bottom: 1px solid var(--panel-line);
+    z-index: 20; pointer-events: none;
+  }
+  #topbar > * { pointer-events: auto; }
+  .logo {
+    font-family: "Arial Black", Arial, sans-serif;
+    font-style: italic; letter-spacing: 1px;
+    font-size: 19px; color: #fff; white-space: nowrap;
+    text-shadow: 0 2px 10px rgba(217,165,32,0.4);
+  }
+  .logo .from { color: var(--gold); font-size: 12px; vertical-align: middle; letter-spacing: 0; }
+  #ends-badge {
+    font-family: "Arial Black", Arial; font-size: 13px; letter-spacing: 1px;
+    color: #ff8080; border: 1px solid #ff5a4a; padding: 4px 10px; border-radius: 4px;
+    background: rgba(80,10,10,0.5); animation: pulse 1.2s infinite;
+  }
+  @keyframes pulse { 50% { opacity: 0.55; } }
+  .topbtns { margin-left: auto; display: flex; gap: 8px; }
+
+  /* ============ 24-HOUR CLOCK ============ */
+  #clock {
+    font-family: "Courier New", monospace; font-weight: bold;
+    font-size: 21px; letter-spacing: 2px; color: #ff3b30;
+    text-shadow: 0 0 10px rgba(255,59,48,0.75), 0 0 26px rgba(255,59,48,0.35);
+    background: rgba(20,4,4,0.6); border: 1px solid rgba(255,59,48,0.45);
+    padding: 3px 10px; border-radius: 5px; font-variant-numeric: tabular-nums;
+  }
+  #clock .colon { animation: blink 1s step-start infinite; }
+  #clock.deadline {
+    border-color: #ff3b30; animation: clockpulse 1s infinite;
+    text-shadow: 0 0 12px rgba(255,59,48,0.95), 0 0 34px rgba(255,59,48,0.5);
+  }
+  @keyframes blink { 50% { opacity: 0.35; } }
+  @keyframes clockpulse { 50% { background: rgba(64,8,8,0.75); } }
+
+  /* ============ BUTTONS ============ */
+  .btn {
+    font-family: "Arial Black", Arial, sans-serif;
+    font-size: 13px; letter-spacing: 1px;
+    color: #0a0d12; background: #c9d2da;
+    border: 1px solid #7c8794; border-radius: 4px;
+    padding: 9px 16px; cursor: pointer;
+    text-transform: uppercase;
+  }
+  .btn:hover { filter: brightness(1.12); }
+  .btn.gold { background: linear-gradient(180deg, #f3d98b, #d9a520); border-color: #9c7a14; }
+  .btn.ghost { background: transparent; color: var(--text); border-color: #4a5568; }
+  .btn.ghost:hover { border-color: var(--gold); }
+  #btn-camfree.active { border-color: var(--gold); color: var(--gold-hi); background: rgba(217,165,32,0.14); box-shadow: 0 0 10px rgba(217,165,32,0.25); }
+  .btn.big { font-size: 15px; padding: 12px 26px; }
+  .abtn {
+    font-family: "Arial Black", Arial; font-size: 13px; letter-spacing: 1px;
+    padding: 12px 20px; cursor: pointer; border-radius: 5px;
+    background: #c9d2da; color: #0a0d12; border: 1px solid #7c8794;
+    text-transform: uppercase;
+  }
+  .abtn.gold { background: linear-gradient(180deg,#f3d98b,#d9a520); border-color:#9c7a14; }
+  .abtn.ghost { background: transparent; color: var(--text); border-color: #4a5568; }
+  .abtn.big { font-size: 15px; padding: 14px 28px; }
+  .abtn:hover { filter: brightness(1.1); }
+  .pcount {
+    font-family: "Arial Black", Arial; font-size: 22px;
+    width: 58px; height: 58px; border-radius: 8px;
+    background: #11151d; color: var(--text); border: 2px solid #2c3546; cursor: pointer;
+  }
+  .pcount.sel { border-color: var(--gold); background: #1d2230; color: var(--gold-hi); box-shadow: 0 0 18px rgba(217,165,32,0.35); }
+
+  /* ============ HUD PANELS ============ */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+  /* Draggable / resizable / minimizable panels (player cards + island log) */
+  .ui-panel {
+    position: fixed; display: flex; flex-direction: column;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 8px;
+    pointer-events: auto; backdrop-filter: blur(4px);
+  }
+  /* Inventory: upper-left, tucked under the deck box, tall enough to show the
+     full hand in two columns (matches the game-start look). */
+  #player-panel { left: 12px; top: 178px; width: 278px; height: 678px; max-height: calc(100vh - 200px); }
+  #player-panel .panel-body { padding: 8px 14px 10px; }
+  .ui-panel .panel-chrome {
+    flex: none; display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px 6px 12px; cursor: move; user-select: none;
+    border-bottom: 1px solid rgba(217,165,32,0.18);
+  }
+  .ui-panel .panel-title { font-family: "Arial Black"; font-size: 11px; letter-spacing: 2px; color: var(--gold); }
+  .ui-panel .panel-min {
+    margin-left: auto; width: 22px; height: 20px; border-radius: 4px; cursor: pointer;
+    background: transparent; border: 1px solid #2c3546; color: var(--dim);
+    font-size: 13px; line-height: 1; padding: 0;
+  }
+  .ui-panel .panel-min:hover { border-color: var(--gold); color: var(--gold-hi); }
+  .ui-panel .panel-body { flex: 1; overflow-y: auto; min-height: 0; }
+  .ui-panel.minimized { height: auto !important; }
+  .ui-panel.minimized .panel-body, .ui-panel.minimized .panel-resizer, .ui-panel.minimized .panel-resizer-v { display: none; }
+  .ui-panel.minimized .panel-chrome { border-bottom: none; }
+  .ui-panel .panel-resizer {
+    flex: none; height: 7px; margin: 2px 8px 5px; cursor: ns-resize; border-radius: 3px; opacity: 0.45;
+    background: repeating-linear-gradient(90deg, transparent 0 6px, rgba(255,255,255,0.16) 6px 9px);
+  }
+  .ui-panel .panel-resizer-v {
+    position: absolute; right: 1px; top: 26px; bottom: 14px; width: 6px;
+    cursor: ew-resize; border-radius: 3px; opacity: 0.45;
+    background: repeating-linear-gradient(0deg, transparent 0 6px, rgba(255,255,255,0.16) 6px 9px);
+  }
+  .ui-panel .panel-resizer:hover, .ui-panel .panel-resizer-v:hover { opacity: 1; background-color: rgba(217,165,32,0.25); }
+  .pp-head { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+  .pp-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+  .pp-char { color: var(--dim); font-size: 11px; letter-spacing: 1px; }
+  .pp-out { margin-left: auto; color: #ff8080; font-size: 11px; font-family: "Arial Black"; }
+  .pp-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: var(--dim); margin: 6px 0 10px; letter-spacing: 0.5px; }
+  .pp-obj { color: var(--gold-hi) !important; font-weight: bold; }
+  .hand { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hand-empty { color: var(--dim); font-size: 12px; font-style: italic; }
+
+  #phase-buttons {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 10px; pointer-events: auto; z-index: 18;
+  }
+
+  #log-panel { right: 12px; top: 64px; width: 330px; height: 340px; }
+  #log { flex: 1; overflow-y: auto; padding: 0 12px 12px; font-size: 12.5px; line-height: 1.45; }
+  .logline { padding: 3px 0; border-bottom: 1px dashed rgba(255,255,255,0.06); }
+  .logline.good { color: #9fe8b8; }
+  .logline.warn { color: #ffd98b; }
+  .logline.bad { color: #ff9d94; }
+
+  #announce {
+    position: fixed; top: 66px; left: 50%; transform: translateX(-50%);
+    max-width: 640px; text-align: center;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 8px;
+    padding: 12px 22px; font-size: 14.5px; line-height: 1.5;
+    pointer-events: none; z-index: 17;
+  }
+  #announce.flash { animation: ann 0.5s ease; }
+  @keyframes ann { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+  #deck-info {
+    position: fixed; left: 12px; top: 64px; z-index: 16;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 8px;
+    padding: 10px 14px; font-size: 11.5px; letter-spacing: 1px; color: var(--dim);
+    pointer-events: none; line-height: 1.7;
+  }
+  #deck-info b { color: var(--gold-hi); font-size: 14px; }
+
+  #cell-tip {
+    position: fixed; z-index: 30; pointer-events: none;
+    background: var(--panel); border: 1px solid var(--gold); border-radius: 6px;
+    padding: 6px 10px; font-size: 12px; letter-spacing: 0.5px; white-space: nowrap;
+    transform: translate(-50%, calc(-100% - 14px));
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+  }
+  #cell-tip b { color: var(--gold-hi); }
+
+  /* ============ CARDS ============ */
+  .card {
+    width: 170px; min-height: 210px;
+    border: 2px solid #3a4356; border-radius: 8px;
+    background: linear-gradient(160deg, #141924, #0d1017);
+    padding: 10px 10px 8px; display: flex; flex-direction: column;
+    font-size: 12px; cursor: pointer; position: relative;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+  }
+  .card:hover { transform: translateY(-2px); }
+  .card-sm { width: 118px; min-height: 140px; font-size: 10.5px; padding: 7px 7px 6px; }
+  .card-tag { font-size: 9px; letter-spacing: 2px; color: var(--dim); margin-bottom: 3px; }
+  .card-name { font-family: "Arial Black"; font-size: 14px; line-height: 1.15; margin-bottom: 7px; letter-spacing: 0.5px; }
+  .card-sm .card-name { font-size: 11px; }
+  .card-body { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+  .card-foot { font-size: 7.5px; letter-spacing: 2px; color: #4a5568; text-align: center; margin-top: 6px; }
+  /* One stat per row: the three cells (AVOID / BEFRIEND / FIGHT) are wider
+     than the card interior, so a single horizontal row overflows the border. */
+  .statrow { display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; }
+  .statrow span { background: rgba(255,255,255,0.06); padding: 3px 6px; border-radius: 3px; text-align: center; }
+  .card-sm .statrow { font-size: 9.5px; gap: 2px; }
+  .card-sm .statrow span { padding: 2px 5px; }
+  .cbody { font-size: 10.5px; color: #b8c2d0; line-height: 1.35; }
+  .clue-loc { display: flex; flex-direction: column; gap: 3px; }
+  .clue-loc span { background: rgba(217,165,32,0.12); border-left: 3px solid var(--gold); padding: 3px 5px; font-size: 10.5px; }
+  .clue-loc i { color: #4a5568; font-style: normal; font-size: 8px; text-align: center; }
+  .card-encounter { border-color: #7c2a2a; background: linear-gradient(160deg, #241014, #120a0d); }
+  .card-encounter .card-name { color: #ff8d80; }
+  .card-clue { border-color: #2a6c46; background: linear-gradient(160deg, #10201a, #0a1410); }
+  .card-clue .card-name { color: #7fe8b0; }
+  .card-equip { border-color: #3d5570; }
+  .card-equip .card-name { color: #9fc2ff; }
+  .card-royal { border-color: var(--gold); background: linear-gradient(160deg, #241c08, #14100a); }
+  .card-royal .card-name { color: var(--gold-hi); }
+  .card-ends { border-color: #a03030; background: linear-gradient(160deg, #2a0d0d, #140707); }
+  .card-ends .card-name { color: #ff6a5a; }
+  .card-map { border-color: #7a5a1a; }
+  .card-map .card-name { color: var(--gold-hi); }
+  .card-car { border-color: #4a7a8a; }
+  .card-weapon .card-name { color: #c9d2da; }
+  /* Car card glows when it's your turn and you can use it (click → car map) */
+  .card.car-ready { border-color: var(--gold) !important; box-shadow: 0 0 14px rgba(217,165,32,0.35); }
+
+  /* ============ CAR MAP (minimap window) ============
+     2D vector board: white street-block outlines on black, main clue
+     locations as filled white squares (hover = name, click = destination). */
+  .car-map-wrap { background: #000; border: 1px solid var(--panel-line); border-radius: 8px; padding: 12px; margin: 12px 0; }
+  .car-map { width: 100%; height: auto; display: block; }
+  .car-map .car-bg { fill: #000; stroke: none; }
+  .car-map .car-block { fill: rgba(255,255,255,0.05); stroke: rgba(232,236,242,0.6); stroke-width: 0.35; }
+  .car-map .car-block:hover { fill: rgba(255,255,255,0.18); }
+  .car-map .car-deadend { fill: rgba(255,255,255,0.03); stroke: rgba(232,236,242,0.45); stroke-width: 0.3; stroke-dasharray: 1.4 1.1; }
+  .car-map .car-bridge { stroke: rgba(232,236,242,0.4); stroke-width: 0.7; stroke-dasharray: 2.2 1.2; }
+  .car-map .car-bridge-end { fill: rgba(232,236,242,0.55); }
+  .car-map .car-loc { fill: #fff; stroke: #fff; stroke-width: 0.5; cursor: pointer; }
+  .car-map .car-loc:hover { fill: #ffe9a8; }
+  .car-map .car-loc.here { fill: rgba(255,255,255,0.28); cursor: default; }
+  .car-map .car-loc.here:hover { fill: rgba(255,255,255,0.28); }
+  .car-map .car-loc.sel { fill: var(--gold); stroke: var(--gold-hi); stroke-width: 0.9; }
+  .car-map .car-you { fill: none; stroke-width: 1.0; pointer-events: none; }
+  .car-status { margin-top: 2px; min-height: 1.2em; }
+
+  /* ============ DICE ============ */
+  .die {
+    width: 46px; height: 46px; border-radius: 9px;
+    background: linear-gradient(145deg, #232833, #14171e);
+    border: 2px solid var(--gold);
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+    padding: 6px; gap: 2px;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.15);
+  }
+  .pip { border-radius: 50%; background: transparent; }
+  .pip.on { background: radial-gradient(circle at 35% 35%, #fff2c9, var(--gold)); box-shadow: 0 0 6px rgba(217,165,32,0.7); }
+  .dice-row { display: inline-flex; gap: 8px; vertical-align: middle; }
+
+  /* ============ MODAL ============ */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(3,5,9,0.78); backdrop-filter: blur(3px);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .modal-box {
+    background: linear-gradient(170deg, #101521, #0a0d13);
+    border: 2px solid var(--panel-line); border-radius: 12px;
+    width: min(680px, 94vw); max-height: 92vh; overflow-y: auto;
+    padding: 22px 26px; box-shadow: 0 20px 80px rgba(0,0,0,0.8);
+  }
+  .modal-title {
+    font-family: "Arial Black"; font-size: 17px; letter-spacing: 2px; color: var(--gold);
+    margin-bottom: 14px; text-transform: uppercase;
+  }
+  .modal-buttons { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .setup-body p { margin-bottom: 10px; line-height: 1.55; font-size: 14px; }
+  .setup-body ul { margin: 0 0 10px 20px; line-height: 1.8; font-size: 13.5px; }
+  .startlist li b { font-size: 13px; }
+  .setup-dice { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .roll-line { display: flex; align-items: center; gap: 14px; font-size: 14px; }
+  .pick-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+  .pick-card {
+    width: 150px; border: 2px solid #2c3546; border-radius: 8px; background: #10141d;
+    padding: 12px; cursor: pointer; text-align: left; color: var(--text);
+    transition: border-color 0.15s, transform 0.1s;
+  }
+  .pick-card:hover { border-color: var(--gold); transform: translateY(-2px); }
+  .pick-card.sel { border-color: var(--gold); box-shadow: 0 0 16px rgba(217,165,32,0.3); }
+  .pick-card.sm { width: 128px; padding: 8px; }
+  .pick-dot { width: 16px; height: 16px; border-radius: 50%; margin-bottom: 8px; box-shadow: 0 0 10px currentColor; }
+  .pick-name { font-family: "Arial Black"; font-size: 13px; margin-bottom: 4px; }
+  .pick-color { font-size: 10px; letter-spacing: 2px; color: var(--dim); }
+  .pick-start { font-size: 10.5px; color: var(--gold); margin: 5px 0; }
+  .pick-flavor { font-size: 10.5px; color: var(--dim); line-height: 1.4; }
+  .rules-body h3 { color: var(--gold); font-size: 13px; letter-spacing: 2px; margin: 16px 0 6px; }
+  .rules-body p, .rules-body li { font-size: 13px; line-height: 1.55; }
+  .rules-body ul { margin-left: 18px; }
+
+  /* ============ TITLE SCREEN ============ */
+  #title-screen {
+    position: fixed; inset: 0; z-index: 60;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background:
+      radial-gradient(ellipse 70% 45% at 50% 108%, rgba(217,165,32,0.16), transparent 60%),
+      radial-gradient(ellipse 40% 30% at 50% 0%, rgba(40,60,110,0.25), transparent 70%),
+      linear-gradient(180deg, #04060b 0%, #070a12 100%);
+  }
+  .title-sky { position: absolute; inset: 0; overflow: hidden; z-index: 2; }
+  .title-sky i { position: absolute; width: 2px; height: 2px; background: #cfe0ff; border-radius: 50%; opacity: 0.7; animation: tw 3s infinite; }
+  @keyframes tw { 50% { opacity: 0.15; } }
+  .title-inner { position: relative; text-align: center; max-width: 720px; padding: 20px; z-index: 3; }
+  .t-eyebrow { letter-spacing: 6px; font-size: 12px; color: var(--dim); margin-bottom: 18px; }
+  .t-logo {
+    font-family: "Arial Black", Arial; font-style: italic;
+    font-size: clamp(40px, 8vw, 74px); line-height: 0.95; color: #fff;
+    text-shadow: 0 4px 30px rgba(217,165,32,0.35), 0 2px 0 #1a1f2a;
+  }
+  .t-logo .from {
+    display: inline-block; font-size: 0.42em; letter-spacing: 2px;
+    border: 3px solid var(--gold); color: var(--gold);
+    padding: 2px 10px; vertical-align: middle; margin: 0 6px; font-style: normal;
+  }
+  .t-sub { margin-top: 16px; color: var(--dim); font-size: 14px; letter-spacing: 1px; }
+  .t-story { margin: 22px auto; max-width: 560px; font-size: 13.5px; line-height: 1.65; color: #b8c2d0; }
+  .t-controls { margin-top: 26px; }
+  .t-controls .label { font-size: 11px; letter-spacing: 2px; color: var(--dim); margin-bottom: 10px; }
+  .t-counts { display: flex; gap: 10px; justify-content: center; }
+  #btn-start { margin-top: 30px; }
+  .t-foot { margin-top: 30px; font-size: 10px; letter-spacing: 2px; color: #4a5568; }
+
+  /* ---- Title-screen slideshow: fills most of the right side, fading into the
+     background on the left AND on the bottom so the title text stays readable.
+     Each image lingers, crossfades in/out slowly, and drifts gently to the
+     left to reveal more of the photo (timed in js/main.js). ---- */
+  #title-slideshow {
+    position: absolute; top: 0; bottom: 0; right: 0;
+    width: 72%;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+    /* left-edge fade into the title background */
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.25) 14%, rgba(0,0,0,0.7) 32%, #000 50%);
+            mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.25) 14%, rgba(0,0,0,0.7) 32%, #000 50%);
+  }
+  #title-slides {
+    position: absolute; inset: 0;
+    /* bottom-edge fade into the title background, like the left side.
+       Nested masks multiply, so the left + bottom fades combine. */
+    -webkit-mask-image: linear-gradient(180deg, #000 55%, rgba(0,0,0,0.45) 78%, transparent 96%);
+            mask-image: linear-gradient(180deg, #000 55%, rgba(0,0,0,0.45) 78%, transparent 96%);
+  }
+  #title-slides .slide {
+    position: absolute; inset: 0;
+    background-size: cover;              /* fills the panel without stretching or distorting */
+    background-repeat: no-repeat;
+    background-position: 0% 50%;         /* drift start; the pan animation runs it to 100% */
+    opacity: 0;
+    transition: opacity 4s ease;         /* slow crossfade in/out (kept in plain CSS for compatibility) */
+  }
+  #title-slides .slide.active { opacity: 1; }
+  /* The slow leftward drift is driven by requestAnimationFrame in js/main.js,
+     because JS-driven motion keeps working in environments that suppress CSS
+     animations (e.g. a "reduced motion" accessibility setting). */
+
+  /* ============ VICTORY ============ */
+  #victory-screen {
+    position: fixed; inset: 0; z-index: 70;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse 60% 50% at 50% 40%, rgba(217,165,32,0.14), transparent 70%), rgba(3,5,9,0.92);
+  }
+  #victory-box { text-align: center; max-width: 560px; padding: 30px; }
+  .vic-crown { font-family: "Arial Black"; letter-spacing: 8px; color: var(--gold); font-size: 15px; }
+  .vic-name { font-family: "Arial Black"; font-size: 34px; margin: 12px 0 6px; }
+  .vic-reason { color: var(--dim); font-size: 14px; line-height: 1.6; margin-bottom: 24px; }
+  .standings { display: flex; flex-direction: column; gap: 8px; margin-bottom: 26px; }
+  .stand-line { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,0.04); border-radius: 6px; padding: 9px 14px; font-size: 13.5px; }
+  .stand-line .dim { margin-left: auto; }
+
+  /* scrollbars */
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: #2c3546; border-radius: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+</style>
+</head>
+<body>
+
+<div id="scene"></div>
+
+<div id="hud">
+  <div id="topbar">
+    <div class="logo">ESCAPE <span class="from">FROM</span> NEW YORK</div>
+    <div id="ends-badge" class="hidden">⏱ GAME ENDS IN 3 TURNS</div>
+    <div id="clock" class="hidden" title="The 24 hours are up — find the President or the Tape and escape, or the island wins.">24:00:00</div>
+    <div class="topbtns">
+      <button class="btn ghost" id="btn-resetcam" title="Reset the view to the default angle">⌂ CAMERA</button>
+      <button class="btn ghost" id="btn-camfree" title="Keep the camera where you put it (off = camera follows the action)">📷 FOLLOW</button>
+      <button class="btn ghost" id="btn-rules">RULES</button>
+      <button class="btn ghost" id="btn-mute" title="Toggle music">🔇 MUTED</button>
+      <button class="btn ghost" id="btn-new">NEW GAME</button>
+    </div>
+  </div>
+
+  <div id="deck-info"></div>
+  <div id="announce"></div>
+  <div id="cell-tip" class="hidden"></div>
+
+  <div id="log-panel" class="ui-panel">
+    <div class="panel-chrome">
+      <span class="panel-title">ISLAND LOG</span>
+      <button class="panel-min" title="Minimize / restore">–</button>
+    </div>
+    <div id="log" class="panel-body"></div>
+    <div class="panel-resizer"></div>
+    <div class="panel-resizer-v"></div>
+  </div>
+
+  <div id="player-panel" class="ui-panel">
+    <div class="panel-chrome">
+      <span class="panel-title">PLAYER CARDS</span>
+      <button class="panel-min" title="Minimize / restore">–</button>
+    </div>
+    <div id="player-panel-body" class="panel-body"></div>
+    <div class="panel-resizer"></div>
+    <div class="panel-resizer-v"></div>
+  </div>
+
+  <div id="phase-buttons"></div>
+</div>
+
+<div id="modal-root"></div>
+
+<div id="title-screen">
+  <div id="title-slideshow"><div id="title-slides"></div></div>
+  <div class="title-sky" id="title-sky"></div>
+  <div class="title-inner">
+    <div class="t-eyebrow">BASED ON THE 1981 TSR EDITION · ADVENTURE BOARDGAME · WEB BASED ADAPTATION BY PASCAL CHAUMETTE 2026</div>
+    <div class="t-logo">ESCAPE <span class="from">FROM</span><br>NEW YORK</div>
+    <div class="t-sub">MANHATTAN ISLAND PRISON — SOUTH ZONE TRACKING</div>
+    <p class="t-story">
+      The year is 1997. A nearly destroyed New York City has become a prison for over three
+      million convicted criminals. Every bridge is mined and fenced off. The Statue of Liberty
+      is a guard tower. The President's plane has crashed in the city — and with it, a tape
+      crucial to the survival of the United States.<br><br>
+      Find the President. Or the Tape. Then <b>escape</b> — by Gulf Fire, or across a mined bridge —
+      before the 24 hours are up.
+    </p>
+    <div class="t-controls" style="display:flex; flex-direction:column; align-items:center; gap:12px;">
+      <div class="label">SOLO — YOU ARE SNAKE PLISSKEN</div>
+      <button class="btn gold big" id="btn-solo" style="font-size:18px; padding:16px 44px; letter-spacing:2px;">▶&nbsp;&nbsp;PLAY SOLO — SNAKE PLISSKEN</button>
+      <div class="dim">Brain, Cabbie and The Duke are controlled by the computer. First to escape with the President or the Tape wins.</div>
+    </div>
+    <div class="t-controls">
+      <div class="label">— OR HOT-SEAT · 2–4 HUMAN PLAYERS —</div>
+      <div class="t-counts">
+        <button class="pcount" data-n="2">2</button>
+        <button class="pcount sel" data-n="3">3</button>
+        <button class="pcount" data-n="4">4</button>
+      </div>
+      <button class="btn ghost big" id="btn-start">ENTER THE ISLAND</button>
+    </div>
+    <div class="t-foot">3D BOARDGAME · THREE.JS · MANHATTAN ISLAND PRISON</div>
+  </div>
+</div>
+
+<div id="victory-screen" class="hidden">
+  <div id="victory-box"></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./assets/three.module.js"
+  }
+}
+</script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
