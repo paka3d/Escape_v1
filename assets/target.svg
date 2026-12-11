@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 640" width="400" height="640" role="img" aria-labelledby="tt">
+  <title id="tt">25m silhouette shooting target — encounter fight mini-game</title>
+  <!--
+    ESCAPE FROM NEW YORK — FIGHT MINI-GAME TARGET
+    Vector reproduction of the ISSF 25m silhouette (black background, white
+    outline). White rings mark the
+    damage-threshold bands: outer 7 → 8 → 9 → X bullseye, on head and body.
+    The game adds the moving red dot at runtime (see the FIGHT modal in js/game.js).
+
+    Hit-testing (viewBox coordinates) — d = hypot(dotX - cx, dotY - cy):
+      HEAD  center (200, 100)   band 7: 47  < d <= 70    band 8: 26  < d <= 47    band 9: 12  < d <= 26    X: d <= 12
+      BODY  center (200, 375)   band 7: 101 < d <= 150   band 8: 61  < d <= 101   band 9: 22  < d <= 61    X: d <= 22
+
+    Suggested scoring: head-X = automatic win (bullseye in the head).
+    Head bands outscore body bands; lower band = fewer damage points.
+  -->
+
+  <!-- Background -->
+  <rect x="0" y="0" width="400" height="640" fill="#000000"/>
+
+  <!-- Silhouette: head, neck, shoulders, bust (white outline) -->
+  <path id="silhouette" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" d="
+    M 200 40
+    C 228 40, 249 60, 249 92
+    C 249 118, 241 138, 226 151
+    L 222 168
+    C 258 178, 294 196, 316 222
+    C 333 243, 341 268, 342 296
+    C 343 360, 339 470, 334 560
+    C 333 581, 321 596, 301 596
+    L 99 596
+    C 79 596, 67 581, 66 560
+    C 61 470, 57 360, 58 296
+    C 59 268, 67 243, 84 222
+    C 106 196, 142 178, 178 168
+    L 174 151
+    C 159 138, 151 118, 151 92
+    C 151 60, 172 40, 200 40
+    Z"/>
+
+  <!-- Scoring rings -->
+  <g stroke="#ffffff" stroke-width="2" fill="none">
+    <g data-zone="head" data-cx="200" data-cy="100" data-r7="70" data-r8="47" data-r9="26" data-rx="12">
+      <circle data-band="7" cx="200" cy="100" r="70"/>
+      <circle data-band="8" cx="200" cy="100" r="47"/>
+      <circle data-band="9" cx="200" cy="100" r="26"/>
+      <circle data-band="x" cx="200" cy="100" r="12"/>
+    </g>
+    <g data-zone="body" data-cx="200" data-cy="375" data-r7="150" data-r8="101" data-r9="61" data-rx="22">
+      <circle data-band="7" cx="200" cy="375" r="150"/>
+      <circle data-band="8" cx="200" cy="375" r="101"/>
+      <circle data-band="9" cx="200" cy="375" r="61"/>
+      <circle data-band="x" cx="200" cy="375" r="22"/>
+    </g>
+  </g>
+
+  <!-- Scoring numerals -->
+  <g fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-weight="bold"
+     text-anchor="middle" dominant-baseline="central">
+    <!-- Head -->
+    <g font-size="22">
+      <text x="200" y="42">7</text>
+      <text x="200" y="158">7</text>
+      <text x="142" y="100">7</text>
+      <text x="258" y="100">7</text>
+      <text x="200" y="63">8</text>
+      <text x="200" y="137">8</text>
+      <text x="163" y="100">8</text>
+      <text x="237" y="100">8</text>
+      <text x="200" y="81">9</text>
+      <text x="200" y="119">9</text>
+      <text x="181" y="100">9</text>
+      <text x="219" y="100">9</text>
+    </g>
+    <text x="200" y="100" font-size="15">X</text>
+    <!-- Body -->
+    <g font-size="22">
+      <text x="200" y="250">7</text>
+      <text x="200" y="500">7</text>
+      <text x="75" y="375">7</text>
+      <text x="325" y="375">7</text>
+      <text x="200" y="294">8</text>
+      <text x="200" y="456">8</text>
+      <text x="119" y="375">8</text>
+      <text x="281" y="375">8</text>
+      <text x="200" y="333">9</text>
+      <text x="200" y="417">9</text>
+      <text x="158" y="375">9</text>
+      <text x="242" y="375">9</text>
+    </g>
+    <text x="200" y="375" font-size="16">X</text>
+  </g>
+</svg>

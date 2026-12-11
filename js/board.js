@@ -245,7 +245,6 @@ export const BOARD = {
 };
 export const BRIDGES = BOARD.bridges;
 
-export function cellWorldPos(c) { return { x: c.x, z: c.z }; }
 export function pieceGroundY(c) {
   const top = c.removed ? c.nodeY + (c.ytop - c.nodeY) * 0.22 : c.ytop;
   return top + 0.02;
@@ -308,11 +307,6 @@ function analyzeBoard(root) {
       if (t.name) seenCanons.add(t.name);
     }
   }
-  if (tiles.some(t => t.type === "O" && !t.name)) {
-    // keep an unmapped orange space playable but nameless
-    tiles.filter(t => t.type === "O" && !t.name).forEach((t, k) => { t.name = null; t.landmark = false; });
-  }
-
   // stable, readable ordering: by node name
   tiles.sort((a, b) => (a.g < b.g ? -1 : a.g > b.g ? 1 : 0));
   const adjFinal = buildAdjacency(tiles);
@@ -514,7 +508,6 @@ export function loadBoard() {
   return _loading;
 }
 let _gltfScene = null;
-export function getBoardScene() { return _gltfScene; }
 
 /* Compat: game.js calls buildCells() at construction time (after loadBoard()). */
 export function buildCells() {

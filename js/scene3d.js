@@ -7,7 +7,7 @@
    ============================================================ */
 import * as THREE from "three";
 import { OrbitControls } from "../assets/OrbitControls.js";
-import { BOARD, BRIDGES, cellWorldPos, pieceGroundY, CELL } from "./board.js";
+import { BOARD, BRIDGES, pieceGroundY } from "./board.js";
 import { setupPostFX } from "./postfx.js";
 import { HeliAudio } from "./heli-audio.js";
 
@@ -205,15 +205,26 @@ export class Scene3D {
     scene.fog = new THREE.FogExp2(0x05080f, 0.004);
     this.scene = scene;
 
-    // The board is much wider than the old grid (island ~97u long). Game-start
-    // framing (per the reference screenshot): high, near top-down from the south
-    // — the island's long axis runs left-to-right, the bridges fan out along the
-    // bottom of the screen, and the dice tray (water below Bridge 3) is in view.
+    // The board is much wider than the old grid (island ~103u long). The
+    // game-start framing is picked per viewport by applyStartCamera():
+    // wide screens keep the reference shot (high, near top-down from the south
+    // — the island's long axis runs left-to-right, the bridges fan out along
+    // the bottom of the screen, dice tray in view); narrow/portrait screens
+    // (phones) get an adjusted start angle — see that method.
+    // Island bounding box (corners) — used to fit the camera for portrait.
+    const _box = new THREE.Box3().setFromObject(gltfScene);
+    this._islandCorners = [];
+    for (const x of [_box.min.x, _box.max.x])
+      for (const y of [_box.min.y, _box.max.y])
+        for (const z of [_box.min.z, _box.max.z])
+          this._islandCorners.push(new THREE.Vector3(x, y, z));
+
     const camera = new THREE.PerspectiveCamera(48, container.clientWidth / container.clientHeight, 0.5, 900);
+    this.camera = camera;
     this.CAM_TARGET = new THREE.Vector3(-0.9, 0, 5);
     this.CAM_POS = new THREE.Vector3(-3.8, 87.4, 22.9);
+    this.applyStartCamera();
     camera.position.copy(this.CAM_POS);
-    this.camera = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -247,6 +258,13 @@ export class Scene3D {
     this.helis = [makeHelicopter(), makeHelicopter()];
     this.helis[1].group.scale.setScalar(0.85);
     this.helis.forEach(h => scene.add(h.group));
+    // invisible click target per heli — a sphere bigger than the airframe so the
+    // patrol birds are easy to click (opacity 0 keeps it out of the picture)
+    const heliHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    this.helis.forEach(h => {
+      h.hit = new THREE.Mesh(new THREE.SphereGeometry(2.4, 8, 8), heliHitMat);
+      h.group.add(h.hit);
+    });
 
     // highlight containers
     this.hlGroup = new THREE.Group(); scene.add(this.hlGroup);
@@ -497,14 +515,74 @@ export class Scene3D {
       this.scene.add(sign);
     }
   }
-  clearFx() { this.setHighlights([]); this.setPath([]); }
-
   flashCell(cellIndex, color = 0xff4444) {
     const c = this.cells[cellIndex];
     const light = new THREE.PointLight(color, 60, 14, 2);
     light.position.set(c.x, c.ytop + 3, c.z);
     this.scene.add(light);
     this.anims.push({ t: 0, dur: 0.6, update: (dt, now, k) => { light.intensity = 60 * (1 - k); }, end: () => this.scene.remove(light) });
+  }
+
+  /* Big finisher flash for an ending encounter (win = green, loss = red):
+     a strong burst of light over the tile, a shockwave ring expanding
+     across the street, and the tile itself glowing in the result color.
+     Runs ~2.4 s through the shared anim system. */
+  cellFinale(cellIndex, color = 0xff3333) {
+    const c = this.cells[cellIndex];
+    if (!c) return;
+    const group = new THREE.Group();
+    this.scene.add(group);
+
+    // strong point light over the tile — sharp spike, then a decaying double pulse
+    const light = new THREE.PointLight(color, 0, 34, 2);
+    light.position.set(c.x, c.ytop + 2.5, c.z);
+    group.add(light);
+
+    // shockwave ring expanding across the surface
+    const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 48), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(c.x, c.ytop + 0.1, c.z);
+    ring.renderOrder = 6;
+    group.add(ring);
+
+    // the tile itself glowing in the result color (a copy of its own geometry,
+    // lifted just off the surface — the GLB material is left untouched)
+    let tint = null;
+    if (c.mesh) {
+      const tintMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+      tint = new THREE.Mesh(c.mesh.geometry, tintMat);
+      tint.matrixAutoUpdate = false;
+      c.node.updateWorldMatrix(true, false);
+      tint.matrix.copy(c.node.matrixWorld).multiply(new THREE.Matrix4().makeTranslation(0, 0.1, 0));
+      tint.renderOrder = 7;
+      group.add(tint);
+    }
+
+    this.anims.push({
+      t: 0, dur: 2.4,
+      update: (dt, now, k) => {
+        const spike = Math.exp(-k * 6.5);
+        const pulse = 0.3 * Math.exp(-k * 2.2) * (0.55 + 0.45 * Math.sin(k * 26));
+        light.intensity = 150 * Math.max(0, spike + pulse);
+        const rk = Math.min(1, k * 1.5);
+        const s = 1 + rk * 9;
+        ring.scale.set(s, s, 1);
+        ringMat.opacity = 0.9 * (1 - rk) * Math.min(1, k * 10);
+        if (tint) {
+          const inK = Math.min(1, k * 8);
+          const outK = Math.max(0, 1 - (k - 0.45) / 0.55);
+          tint.material.opacity = 0.5 * inK * outK;
+        }
+        return false;
+      },
+      end: () => {
+        this.scene.remove(group);
+        ring.geometry.dispose();
+        ringMat.dispose();
+        if (tint) tint.material.dispose();
+      },
+    });
   }
 
   /* Depth of field: focus on the player's piece; the closer the camera,
@@ -526,6 +604,65 @@ export class Scene3D {
   }
 
   /* ---------- camera ---------- */
+  /* Pick the "home" framing for the current viewport. Called at startup and
+     again on every resize (so ⌂ CAMERA always restores a view that fits the
+     screen, whatever orientation the device is in):
+
+     · wide / landscape — the reference framing: high, near top-down from the
+       south; the island's long axis runs across the screen, the bridges fan
+       out along the bottom, the dice tray is in view.
+
+     · narrow / portrait (phones, tablets held tall) — the island is ~103u
+       long and only ~49u deep, so it can never fit a tall frame seen from
+       the south. The camera swings around to the west side instead: the
+       island's long axis then runs top-to-bottom (north tip up, like a map),
+       still high (like the desktop reference) so the board stays readable.
+       The distance is solved by projection: pull back until every corner of
+       the island's bounding box lands inside 95% of the frame, for THIS
+       aspect ratio (perspective makes the far corners wider, so a plain
+       bounding-sphere fit is not enough on the narrowest phones). */
+  applyStartCamera() {
+    const aspect = this.container.clientWidth / Math.max(1, this.container.clientHeight);
+    const TARGET = new THREE.Vector3(-0.9, 0, 5);
+    if (aspect >= 1.25) {
+      this.camera.fov = 48;
+      this.CAM_TARGET.copy(TARGET);
+      this.CAM_POS.set(-3.8, 87.4, 22.9);
+      this.camera.aspect = aspect;
+      this.camera.updateProjectionMatrix();
+      return;
+    }
+    const fov = 52;
+    this.camera.fov = fov;
+    const phi = THREE.MathUtils.degToRad(-65.4); // camera west-south of the island
+    const el  = THREE.MathUtils.degToRad(78);    // near top-down, like the desktop reference
+    const dir = new THREE.Vector3(
+      Math.sin(phi) * Math.cos(el),
+      Math.sin(el),
+      Math.cos(phi) * Math.cos(el)
+    );
+    let dist = (60 / Math.tan(fov * Math.PI / 360)) * 1.05; // bounding-sphere start
+    const corners = this._islandCorners || [];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < 6; i++) {
+      this.CAM_TARGET.copy(TARGET);
+      this.CAM_POS.copy(TARGET).addScaledVector(dir, dist);
+      this.camera.position.copy(this.CAM_POS);
+      this.camera.aspect = aspect;
+      this.camera.updateProjectionMatrix();
+      this.camera.updateMatrixWorld(); // project() needs matrixWorldInverse
+      let m = 0;
+      for (const c of corners) {
+        v.copy(c).project(this.camera);
+        m = Math.max(m, Math.abs(v.x), Math.abs(v.y));
+      }
+      if (!m || m <= 0.95) break;
+      dist = Math.min(260, dist * (m / 0.95)); // stay inside controls.maxDistance (260)
+    }
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+  }
+
   flyToCell(cellIndex, dist = 30) {
     const c = this.cells[cellIndex];
     const target = new THREE.Vector3(c.x, c.ytop, c.z);
@@ -551,6 +688,17 @@ export class Scene3D {
     const hit = hits[0].object;
     const c = this.cells.find(cc => cc.mesh === hit || cc.node === hit);
     return c ? c.index : -1;
+  }
+
+  /* Index of the patrol helicopter under the pointer, or -1. The invisible
+     hit spheres are big enough to click comfortably at any camera distance. */
+  raycastHelis(clientX, clientY) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(this.helis.map(h => h.hit), false);
+    if (!hits.length) return -1;
+    return this.helis.findIndex(h => h.hit === hits[0].object);
   }
 
   /* ---------- animations ---------- */
@@ -696,6 +844,10 @@ export class Scene3D {
   resize() {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     if (!w || !h) return;
+    const saved = this.camera.position.clone();
+    this.applyStartCamera(); // re-home the reset view for the new aspect
+    this.camera.position.copy(saved); // …but keep the live view (the portrait fit loop
+                                     //  writes the home position onto the real camera)
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);

@@ -8,11 +8,14 @@
    "Game Ends in 3 Turns" and the tie-break order.
    ============================================================ */
 import { Scene3D } from "./scene3d.js";
-import { buildCells, CELL, BRIDGES } from "./board.js";
+import { buildCells, BRIDGES } from "./board.js";
 import { DECK_GROUPS, LOCATION_ENCOUNTERS } from "./cards.js";
+import { locationArt, characterArt } from "./encounter-art.js";
+import { ChopperClip } from "./chopper-clip.js";
 import { U } from "./ui.js";
 import { Music } from "./music.js";
 import { HeliAudio } from "./heli-audio.js";
+import { EncounterFX } from "./encounter-fx.js";
 
 const sleep = ms => new Promise(res => setTimeout(res, ms));
 const d6 = () => 1 + Math.floor(Math.random() * 6);
@@ -82,6 +85,7 @@ export class Game {
     // Camera mode: true = follow the action (default), false = free (stay where the user put it).
     this.cameraFollow = true;
     try { this.cameraFollow = localStorage.getItem("escape-ny-camfree") !== "1"; } catch (e) { /* ignore */ }
+    this.fx = new EncounterFX(this.scene); // encounter WON/LOST flash + text + sound
     this.bindUI();
   }
 
@@ -89,7 +93,7 @@ export class Game {
   toggleCameraFollow() {
     this.cameraFollow = !this.cameraFollow;
     try { localStorage.setItem("escape-ny-camfree", this.cameraFollow ? "0" : "1"); } catch (e) { /* ignore */ }
-    this.updateCamBtn();
+    this.syncMenuLabels();
     if (this.cameraFollow) {
       U.log("Camera follows the action.");
     } else {
@@ -97,11 +101,50 @@ export class Game {
       U.log("Free camera — the view stays where you put it. Drag / wheel / right-drag to explore.");
     }
   }
-  updateCamBtn() {
-    const b = U.$("#btn-camfree");
-    if (!b) return;
-    b.textContent = this.cameraFollow ? "📷 FOLLOW" : "📷 FREE";
-    b.classList.toggle("active", !this.cameraFollow);
+  /* Top-bar menu: one ☰ button opens a dropdown holding the old button row
+     (camera, follow/free, rules, sound, new game). Clicking an item, clicking
+     anywhere outside, or pressing Escape closes it. */
+  initTopMenu() {
+    const btn = U.$("#btn-menu");
+    const drop = U.$("#menu-dropdown");
+    if (!btn || !drop) return;
+    const close = () => { drop.classList.add("hidden"); btn.setAttribute("aria-expanded", "false"); };
+    const open = () => { this.syncMenuLabels(); drop.classList.remove("hidden"); btn.setAttribute("aria-expanded", "true"); };
+    btn.addEventListener("click", () => {
+      if (drop.classList.contains("hidden")) open(); else close();
+    });
+    document.addEventListener("click", (e) => {
+      if (drop.classList.contains("hidden")) return;
+      if (!drop.contains(e.target) && !btn.contains(e.target)) close();
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    const item = (id, fn) => { const el = U.$(id); if (el) el.addEventListener("click", () => { close(); fn(); }); };
+    item("#mi-resetcam", () => this.scene.resetCamera());
+    item("#mi-camfree", () => this.toggleCameraFollow());
+    item("#mi-rules", () => this.rulesModal());
+    item("#mi-mute", () => { Music.toggleMute(); this.syncMenuLabels(); });
+    item("#mi-new", () => location.reload());
+    this.syncMenuLabels();
+  }
+
+  /* Keep the two dynamic menu labels (Follow/Free, Sound On/Off) in sync
+     with the actual state. */
+  syncMenuLabels() {
+    const camLbl = U.$("#mi-camfree-lbl");
+    if (camLbl) camLbl.textContent = this.cameraFollow ? "Follow" : "Free";
+    const camItem = U.$("#mi-camfree");
+    if (camItem) camItem.classList.toggle("active", !this.cameraFollow);
+    const ico = U.$("#mi-mute-ico");
+    if (ico) ico.textContent = Music.muted ? "🔇" : "🔊";
+    const sndLbl = U.$("#mi-mute-lbl");
+    if (sndLbl) sndLbl.textContent = Music.muted ? "Sound Off" : "Sound On";
+  }
+  /* "GAME ENDS IN n TURNS" badge — update only the count span, in place, so the
+     icon/label spans survive (a textContent write would wipe them and break the
+     mobile icon-only layout). */
+  updateEndsBadge() {
+    const el = U.$("#ends-count");
+    if (el) el.textContent = `${this.endsIn} ${this.endsIn === 1 ? "TURN" : "TURNS"}`;
   }
 
   /* Starting-space lookup with a safe fallback (in case a landmark tile is
@@ -151,6 +194,8 @@ export class Game {
     sceneEl.addEventListener("mousedown", e => { downPos = [e.clientX, e.clientY]; });
     sceneEl.addEventListener("click", (e) => {
       if (downPos && (Math.abs(e.clientX - downPos[0]) > 6 || Math.abs(e.clientY - downPos[1]) > 6)) return; // was a camera drag
+      // clicking a patrol helicopter plays the chopper clip easter egg
+      if (this.scene.raycastHelis(e.clientX, e.clientY) >= 0) { ChopperClip.play(); return; }
       if (this.state !== "turn-move") return;
       if (!this.cur() || this.cur().ai) return; // never click-move a computer player
       const idx = this.scene.raycastCell(e.clientX, e.clientY);
@@ -161,18 +206,7 @@ export class Game {
     sceneEl.addEventListener("mousemove", (e) => this.moveTip(e));
     sceneEl.addEventListener("mouseleave", () => this.hideTip());
 
-    U.$("#btn-rules").addEventListener("click", () => this.rulesModal());
-    U.$("#btn-resetcam").addEventListener("click", () => this.scene.resetCamera());
-    const camfreeBtn = U.$("#btn-camfree");
-    if (camfreeBtn) {
-      camfreeBtn.addEventListener("click", () => this.toggleCameraFollow());
-      this.updateCamBtn();
-    }
-    const muteBtn = U.$("#btn-mute");
-    const setMuteBtn = () => { muteBtn.textContent = Music.muted ? "🔇 MUTED" : "🔊 SOUND ON"; };
-    muteBtn.addEventListener("click", () => { Music.toggleMute(); setMuteBtn(); });
-    setMuteBtn();
-    U.$("#btn-new").addEventListener("click", () => location.reload());
+    this.initTopMenu();
     U.$("#btn-start").addEventListener("click", () => this.startSetup("hotseat"));
     const solo = U.$("#btn-solo");
     if (solo) solo.addEventListener("click", () => this.startSetup("solo"));
@@ -266,39 +300,63 @@ export class Game {
   }
 
   /* ================= 24-HOUR CLOCK =================
-     The story's 24-hour deadline as a live HUD clock.
-     - Starts at 24:00:00 when play begins and ticks in in-game time — the
-       day is divided into turns, so it can never run out before the
-       "GAME ENDS IN 3 TURNS" card has been drawn.
-     - When that card is drawn, the remaining time is split into exactly
-       three equal slices — one per remaining turn. The clock ticks down
-       inside each turn, holds at the slice boundary, and reaches 00:00:00
-       at the very moment the third turn ends (timeUp). */
+     The story's 24-hour deadline, driven by GAME PROGRESS (not real time):
+     - The whole day is split into equal slices: one for every encounter
+       that will be drawn before the "GAME ENDS IN 3 TURNS" card (pass 1 of
+       the deck, then the cards that sit above it in the reshuffled pass),
+       one for that card itself, and one for each of the three final turns
+       it triggers. Drawing an encounter burns its slice (clockBurnEncounter),
+       so the clock always reflects how deep the game has gone — with the
+       standard 31-card deck that is 51 slices ≈ 28 in-game minutes each.
+     - When the ends card is drawn, whatever time is left (exactly the three
+       final-turn slices, unless a clue exchange skipped a draw) ticks down
+       live across those last turns and hits 00:00:00 at the very moment the
+       third turn ends (timeUp). */
   clockStart() {
     const el = U.$("#clock");
     if (el) el.classList.remove("hidden");
-    if (this._clockTimer) return;
+    if (this._clockStarted) return;
+    this._clockStarted = true;
+    const N = this.encounterDeck.length; // encounters per full pass of the deck
+    // Pass 1: N draws. Pass 2: the ends card is inserted with
+    // N - floor(N/2) = ceil(N/2) cards above it, so that many more draws
+    // precede it. Then the card itself, plus the three final turns it triggers.
+    this._clockTotalSlices = N + Math.ceil(N / 2) + 1 + 3;
+    this._clockEncounterSlice = 86400 / this._clockTotalSlices; // game-seconds per encounter
+    this._clockDraws = 0;
     this._clock = 86400;             // 24:00:00 in seconds
     this._clockDeadline = false;
-    this._clockSlice = 0;
-    this._clockFloor = 0;            // free-run until the deadline card is drawn
-    this._clockTimer = setInterval(() => {
-      // 1 in-game second per real second — a full day is 24h of real time,
-      // so the clock can never run out before the deadline actually starts.
-      this._clock = Math.max(this._clockFloor, this._clock - 1);
-      this.clockRender();
-    }, 1000);
+    this._clockSlice = 0;            // deadline-phase slice (set in clockDeadline)
+    this._clockFloor = 0;
+    this._clockTimer = null;
+    this.clockRender();
+  }
+  /* One encounter card left the deck — its slice of the day is gone. */
+  clockBurnEncounter() {
+    if (this._clockDeadline) return; // the deadline phase owns the clock now
+    this._clockDraws++;
+    this._clock = Math.max(0, 86400 - this._clockDraws * this._clockEncounterSlice);
     this.clockRender();
   }
   clockStop() {
     if (this._clockTimer) { clearInterval(this._clockTimer); this._clockTimer = null; }
   }
-  /* "GAME ENDS IN 3 TURNS" drawn: divide the remaining clock into three
-     equal slices — one per remaining turn. */
+  /* "GAME ENDS IN 3 TURNS" drawn: the remaining time now belongs to the last
+     three turns — it ticks down live across them (1 in-game second per real
+     second, floored at each turn's boundary) and lands on 00:00:00 when the
+     third turn ends. */
   clockDeadline() {
     this._clockDeadline = true;
     this._clockSlice = this._clock / 3;
     this._clockFloor = this._clock - this._clockSlice;
+    if (!this._clockTimer) {
+      this._clockTimer = setInterval(() => {
+        if (!this._clockDeadline) return;
+        this._clock = Math.max(this._clockFloor, this._clock - 1);
+        this.clockRender();
+      }, 1000);
+    }
+    this.clockRender();
   }
   clockRender() {
     const el = U.$("#clock");
@@ -445,8 +503,17 @@ export class Game {
 
     const eq = DECK_GROUPS.equipment();
     const types = ["RIFLE", "PISTOL", "FLARE GUN", "GULF FIRE", "HOMER"];
+    // Deal each player their OWN copies of the equipment cards. eq.find() alone
+    // would hand every player the very same object, and every identity-based
+    // removal in the engine (hand.filter(c => c !== x)) would then wipe all of
+    // a player's copies at once — e.g. one flare shot burning two flare guns.
+    const dealt = new Set();
     this.players.forEach(p => {
-      p.hand = types.map(t => eq.find(c => c.name === t));
+      p.hand = types.map(t => {
+        const c = eq.find(x => x.name === t && !dealt.has(x));
+        dealt.add(c);
+        return c;
+      });
     });
 
     // Island variation: fresh seed each game for the decks, and up to 4 random
@@ -484,7 +551,7 @@ export class Game {
     const { cells, adjacency } = this.board;
     // only plain Red/White/Green street blocks qualify — orange clue/landmark
     // spaces, bridge approaches and starting spaces are never blacked out
-    const removable = cells.filter(c => (c.type === "R" || c.type === "W" || c.type === "G") && !c.bridge && !this.startCellOf[c.name]);
+    const removable = cells.filter(c => (c.type === "R" || c.type === "W" || c.type === "G") && !c.bridge && this.startCellOf[c.name] === undefined);
     const pool = shuffle(removable, (Date.now() ^ (Math.random() * 0x27f4)) >>> 0);
     const removed = [];
     const alive = new Set(cells.map(c => c.index));
@@ -565,7 +632,7 @@ export class Game {
     this.mp = 0;
     this.brainBonus = 0;
     if (this.endsIn > 0) {
-      U.$("#ends-badge").textContent = `⏱ GAME ENDS IN ${this.endsIn} TURN${this.endsIn === 1 ? "" : "S"}`;
+      this.updateEndsBadge();
       U.$("#ends-badge").classList.remove("hidden");
     }
     this.scene.setActive(p.id);
@@ -604,7 +671,7 @@ export class Game {
           this.announce(`⏱ Time is up. The island claims its toll.`, "bad");
           return this.timeUp();
         }
-        U.$("#ends-badge").textContent = `⏱ GAME ENDS IN ${this.endsIn} TURN${this.endsIn === 1 ? "" : "S"}`;
+        this.updateEndsBadge();
       }
     }
     this.turn = (this.turn + 1) % this.order.length;
@@ -1019,7 +1086,7 @@ export class Game {
     const def = await this.pickCombatCards(victim, "defender");
     let ra = 1 + Math.floor(Math.random() * 6) + atk.total;
     let rd = 1 + Math.floor(Math.random() * 6) + def.total;
-    if (ra === rd) {
+    while (ra === rd) {
       U.log("Tie — both roll again.");
       ra = 1 + Math.floor(Math.random() * 6) + atk.total;
       rd = 1 + Math.floor(Math.random() * 6) + def.total;
@@ -1047,8 +1114,8 @@ export class Game {
     if (opts.length) {
       const wpos = this.cells[winner.pos];
       opts.sort((a, b) => {
-        const da = Math.hypot(this.cells[a].x - wpos.x, this.cells[a].y - wpos.y);
-        const db = Math.hypot(this.cells[b].x - wpos.x, this.cells[b].y - wpos.y);
+        const da = Math.hypot(this.cells[a].x - wpos.x, this.cells[a].z - wpos.z);
+        const db = Math.hypot(this.cells[b].x - wpos.x, this.cells[b].z - wpos.z);
         return db - da;
       });
       const away = opts[0];
@@ -1060,6 +1127,9 @@ export class Game {
     this.takeCardsUI(winner, loser, 2, () => {
       this.playerPanel(winner);
       this.playerPanel(loser);
+      // If the ambush left the player whose turn it is cardless, they are out —
+      // their turn ends here instead of running an encounter phase they can't fight.
+      if (this.cur() && !this.cur().alive) return this.endTurn();
       this.encounterPhase();
     });
   }
@@ -1071,11 +1141,13 @@ export class Game {
       if (card.group === "president" || card.group === "tape") {
         this.specialAvail[card.group] = false;
         this.scene.setBadge(taker.id, true);
+        this.scene.setBadge(victim.id, false); // the objective left the victim's hand — clear their stale badge
         U.log(`${taker.name} keeps ${card.name}! Now they must escape.`, "good");
       }
     };
     const grab = (card, after) => {
       victim.hand = victim.hand.filter(c => c !== card);
+      this.eliminateIfEmpty(victim);
       if (taker.ai) {
         giveToTaker(card);
         this.maybeTrimHand(taker, () => after());
@@ -1098,6 +1170,7 @@ export class Game {
     if (count >= victim.hand.length) {
       const all = [...victim.hand];
       victim.hand = [];
+      this.eliminateIfEmpty(victim);
       if (taker.ai) {
         all.forEach(giveToTaker);
         U.log(`${taker.name} sweeps the table — <b>${all.length}</b> cards taken.`, "good");
@@ -1233,6 +1306,18 @@ export class Game {
       this.afterEncounter(false);
       return;
     }
+    this.clockBurnEncounter(); // a card left the deck — its slice of the day is gone
+    // Player-character encounters (BRAIN / CABBIE / THE DUKE) only happen
+    // where that character's piece actually stands — and never against
+    // themselves. Anywhere else the card fizzles, like a color mismatch.
+    const fizzle = this.characterFizzle(p, card);
+    if (fizzle) {
+      this.discardEncounter(card);
+      U.log(fizzle.log);
+      this.announce(fizzle.announce);
+      this.afterEncounter(false);
+      return;
+    }
     if (p.ai) { this.aiResolveEncounter(p, card); return; }
     if (card.group === "ends") {
       U.modal("SPECIAL CARD", U.cardEl(card, {}), [
@@ -1242,7 +1327,7 @@ export class Game {
           this._endsGrace = true;
           this.clockDeadline();
           Music.startEndgame();
-          U.$("#ends-badge").textContent = "⏱ GAME ENDS IN 3 TURNS";
+          this.updateEndsBadge();
           U.$("#ends-badge").classList.remove("hidden");
           this.encounterDiscard.push(card);
           U.log(`⏱ GAME ENDS IN 3 TURNS — the clock is running!`, "warn");
@@ -1259,7 +1344,7 @@ export class Game {
           this.hideModal();
           this.encounterDiscard.push(card);
           U.log(`<b>ACCIDENT!</b> ${taker.name} draws ${n} card${n === 1 ? "" : "s"} from ${p.name}'s hand and discards ${n === 1 ? "it" : "them"}.`, "bad");
-          this.loseCards(p, n, () => this.afterEncounter(true));
+          this.loseCards(p, n, () => this.afterEncounter(true, "loss"));
         } }),
       ]);
       return;
@@ -1271,7 +1356,7 @@ export class Game {
           this.encounterDiscard.push(card);
           p.drunk = true;
           U.log(`${p.name} meets a drunk and loses the next turn.`, "warn");
-          this.afterEncounter(true);
+          this.afterEncounter(true, "loss");
         } }),
       ]);
       return;
@@ -1296,6 +1381,29 @@ export class Game {
     this.showEncounterChoice(card);
   }
 
+  /* A player-character encounter card (BRAIN / CABBIE / THE DUKE) is only
+     real where that character's piece is standing. If the character is on
+     another block, out of the game, not in this game at all, or is the
+     drawer themself, the card fizzles — like a color mismatch. Returns
+     { log, announce } for the fizzle, or null when the encounter proceeds. */
+  characterFizzle(p, card) {
+    if (!card.character) return null;
+    const q = this.players.find(pl => pl.char && pl.char.key === card.character);
+    if (q === p)
+      return { log: `Encounter <b>${card.name}</b> — that's ${p.name} themself. No self-encounter. Discarded.`,
+               announce: `The <b>${card.name}</b> card fizzles — ${p.name} can't encounter themselves.` };
+    if (!q)
+      return { log: `Encounter <b>${card.name}</b> — that character isn't in this game. Discarded.`,
+               announce: `The <b>${card.name}</b> isn't in this game — no encounter.` };
+    if (!q.alive)
+      return { log: `Encounter <b>${card.name}</b> — ${q.name} is out of the game. Discarded.`,
+               announce: `<b>${q.name}</b> is out of the game — no encounter.` };
+    if (q.pos !== p.pos)
+      return { log: `Encounter <b>${card.name}</b> — ${q.name} is on another block. Discarded.`,
+               announce: `The <b>${card.name}</b> is somewhere else on the island — no encounter.` };
+    return null;
+  }
+
   /* AVOID / BEFRIEND / FIGHT choice for a standard (non-special) encounter card. */
   showEncounterChoice(card) {
     const p = this.cur();
@@ -1305,7 +1413,44 @@ export class Game {
     if (avoidOk) buttons.push(U.el("button", { class: "btn", text: `AVOID (roll > ${card.avoid})${this.hasCard(p, x => x.group === "flare") ? " · FLARE +2" : ""}`, onclick: () => { this.hideModal(); this.tryAvoid(card); } }));
     if (befOk) buttons.push(U.el("button", { class: "btn", text: typeof card.befriend === "string" ? "BEFRIEND (special)" : `BEFRIEND (roll > ${card.befriend})`, onclick: () => { this.hideModal(); this.tryBefriend(card); } }));
     buttons.push(U.el("button", { class: "btn gold", text: `FIGHT (beat ${card.combat})`, onclick: () => { this.hideModal(); this.tryFight(card, 0); } }));
-    U.modal(`ENCOUNTER — ${card.name}`, U.cardEl(card, {}), buttons);
+    const locName = this.encounterLocName();
+    U.modal(`ENCOUNTER — ${card.name}`, this.encounterBody(card, locName), buttons);
+    if (locName) {
+      // location nameplate at the top-left of the window, above the title
+      const box = U.$("#modal-root .modal-box");
+      if (box) box.insertBefore(U.el("div", { class: "enc-locname", text: locName }), box.firstChild);
+    }
+  }
+
+  /* The board location name under the player's piece, or null on street tiles. */
+  encounterLocName() {
+    const cur = this.cur();
+    const cell = cur ? this.cells[cur.pos] : null;
+    return cell && cell.name ? cell.name : null;
+  }
+
+  /* Encounter modal body: the card on the left, artwork column on the right —
+     the location render (orange tiles only, title-screen left+bottom fade) and,
+     below it and much smaller, the character art slightly overlapping it.
+     Missing art simply never shows (the img removes itself on a 404). */
+  encounterBody(card, locName) {
+    const body = U.el("div", { class: "enc-body" });
+    body.appendChild(U.cardEl(card, {}));
+    const media = U.el("div", { class: "enc-media" });
+    const loc = locName ? locationArt(locName) : null;
+    if (loc) {
+      const img = U.el("img", { class: "enc-loc", src: loc, alt: locName || "" });
+      img.addEventListener("error", () => img.remove());
+      media.appendChild(U.el("div", { class: "enc-loc-x" }, [U.el("div", { class: "enc-loc-y" }, [img])]));
+    }
+    const chr = characterArt(card.name);
+    if (chr) {
+      const img = U.el("img", { class: "enc-char", src: chr, alt: card.name || "" });
+      img.addEventListener("error", () => img.remove());
+      media.appendChild(img);
+    }
+    body.appendChild(media);
+    return body;
   }
 
   tryAvoid(card) {
@@ -1334,7 +1479,7 @@ export class Game {
       this.discardEncounter(card);
       this.announce(`You slip past the <b>${card.name}</b>${useFlare ? " — the flare dazzles them" : ""}!`, "good");
       this.playerPanel(p);
-      this.afterEncounter(false);
+      this.afterEncounter(false, "win");
     } else {
       this.announce(`Avoid failed — the <b>${card.name}</b> attacks! (+1 to combat)`, "bad");
       this.tryFight(card, 1);
@@ -1380,7 +1525,7 @@ export class Game {
     U.log(`${p.name} befriends the <b>${card.name}</b> — held in hand for later use.`, "good");
     this.announce(`<b>${p.name}</b> befriends the <b>${card.name}</b> (+1 combat).${card.special === "brain" ? " Brain whispers: draw one extra clue." : ""}`, "good");
     this.playerPanel(p);
-    this.afterEncounter(false);
+    this.afterEncounter(false, "win");
   }
 
   tryFight(card, cvBonus) {
@@ -1421,28 +1566,32 @@ export class Game {
     };
     render();
     U.modal("FIGHT", body, [
-      U.el("button", { class: "btn gold", text: "ROLL DICE", onclick: () => {
+      U.el("button", { class: "btn gold big", text: "TAKE SHOT — 3 SECONDS TO FIRE", onclick: () => {
         this.hideModal();
-        this.resolveFight(p, card, cv, chosenW, [...chosenB]);
+        this.startTargetShot(p, card, cv, chosenW, [...chosenB]);
       } }),
     ]);
   }
 
-  resolveFight(p, card, cv, chosenW, chosenB) {
-    const d = d6();
-    const total = (chosenW ? chosenW.weapon : 0) + chosenB.length;
-    U.log(`${p.name} fights: rolls ${d} + ${total} = <b>${d + total}</b> vs ${cv}.`);
+  /* Shared fight settlement: shot damage + weapon + befriended cards vs the
+     combat value. autoWin = head bullseye — the encounter is won outright. */
+  settleFight(p, card, cv, chosenW, chosenB, rollValue, rollDesc, autoWin = false) {
+    const bonus = (chosenW ? chosenW.weapon : 0) + chosenB.length;
+    const total = rollValue + bonus;
+    if (autoWin) U.log(`${p.name} takes the shot… <b>HEAD — BULLSEYE!</b> Automatic win.`, "good");
+    else U.log(`${p.name} takes the shot: ${rollDesc} + ${bonus} = <b>${total}</b> vs ${cv}.`);
     if (chosenW && chosenW.consumable) { p.hand = p.hand.filter(c => c !== chosenW); this.clueDiscard.push(chosenW); }
     for (const b of chosenB) { p.hand = p.hand.filter(c => c !== b); this.discardEncounter(b); }
-    this.scene.flashCell(p.pos, d + total > cv ? 0x37ff9a : 0xff3333);
-    if (d + total > cv) {
+    const win = autoWin || total > cv;
+    this.scene.flashCell(p.pos, win ? 0x37ff9a : 0xff3333);
+    if (win) {
       this.discardEncounter(card);
       U.log(`${p.name} DEFEATS the ${card.name}!`, "good");
       this.announce(p.ai
         ? `<b style="color:${p.css}">${p.name}</b> defeats the <b>${card.name}</b>.`
         : `The <b>${card.name}</b> is defeated!`, "good");
       this.playerPanel(p);
-      this.afterEncounter(false);
+      this.afterEncounter(false, "win");
     } else {
       U.log(`${p.name} LOSES the fight!`, "bad");
       this.announce(p.ai
@@ -1452,32 +1601,157 @@ export class Game {
     }
   }
 
+  /* ================= FIGHT — TARGET MINI-GAME =================
+     A red marker jitters around the silhouette; the player has 3 seconds to
+     fire (FIRE button or click on the target). Where the marker lands is the
+     damage: head = automatic win · body X +6 · 9 +5 · 8 +4 · 7 +3. Letting the
+     clock run out is a miss. Geometry must match assets/target.svg
+     (head c=(200,100) r≤70, body c=(200,375), bands 22/61/101/150). */
+  startTargetShot(p, card, cv, chosenW, chosenB) {
+    const HEAD = { x: 200, y: 100, r: 70 };
+    const BODY = { x: 200, y: 375, r: 150 };
+    const BANDS = [ { r: 22, zone: "body X", dmg: 6 }, { r: 61, zone: "body 9", dmg: 5 }, { r: 101, zone: "body 8", dmg: 4 }, { r: 150, zone: "body 7", dmg: 3 } ];
+    const DOT = 13, DURATION = 3000;
+    const bonus = (chosenW ? chosenW.weapon : 0) + chosenB.length;
+
+    const body = U.el("div", { class: "setup-body", html: `
+      <p><b>${p.name}</b> vs <b>${card.name}</b> — combat value <b>${cv}</b>${chosenW ? ` · weapon <b>${chosenW.name} (+${chosenW.weapon})</b>` : ""}${chosenB.length ? ` · befriended +${chosenB.length}` : ""}.</p>
+      <p class="dim">The red marker is live — you have <b>3 seconds</b> to fire (FIRE button or click the target). Where it lands is your damage: <b>head = automatic win</b> · body X +6 · 9 +5 · 8 +4 · 7 +3, plus your bonuses. Hesitate until the clock runs out and the shot is lost.</p>` });
+    const wrap = U.el("div", { class: "target-wrap" });
+    const timerEl = U.el("div", { class: "target-timer", text: (DURATION / 1000).toFixed(1) });
+    const bar = U.el("div", { class: "target-bar" });
+    const track = U.el("div", { class: "target-bartrack" });
+    track.appendChild(bar);
+    const timerrow = U.el("div", { class: "target-timerrow" });
+    timerrow.appendChild(timerEl);
+    timerrow.appendChild(track);
+    const resultEl = U.el("div", { class: "target-result", text: "WAIT FOR IT… FIRE WHEN IT'S IN A GOOD SPOT" });
+    body.appendChild(wrap);
+    body.appendChild(timerrow);
+    body.appendChild(resultEl);
+
+    const btn = U.el("button", { class: "btn gold big", text: "FIRE" });
+    U.modal("FIGHT — TAKE AIM", body, [btn]);
+
+    // Random landing points, weighted exactly like the target's areas:
+    // ~18% of all landings are on the head (automatic win). The marker always
+    // stays inside one scoring circle — it glides within a zone and teleports
+    // when switching zones — so every possible landing is a defined band.
+    const inHead = (HEAD.r * HEAD.r) / (HEAD.r * HEAD.r + BODY.r * BODY.r);
+    const randIn = (c) => {
+      const a = Math.random() * Math.PI * 2;
+      const rr = Math.sqrt(Math.random()) * (c.r - DOT - 2);
+      return { x: c.x + Math.cos(a) * rr, y: c.y + Math.sin(a) * rr };
+    };
+    let curZone = Math.random() < inHead ? HEAD : BODY;
+    let dot = null, pos = randIn(curZone), dest = randIn(curZone), nextPick = 0, raf = null, fired = false;
+
+    const finish = (timedOut) => {
+      if (fired) return;
+      fired = true;
+      if (raf) cancelAnimationFrame(raf);
+      let zone = null, dmg = 0, win = false;
+      if (timedOut) zone = "miss";
+      else {
+        const dh = Math.hypot(pos.x - HEAD.x, pos.y - HEAD.y);
+        const db = Math.hypot(pos.x - BODY.x, pos.y - BODY.y);
+        if (dh <= HEAD.r) { zone = "head"; win = true; }
+        else for (const b of BANDS) if (db <= b.r) { zone = b.zone; dmg = b.dmg; break; }
+      }
+      if (!zone) zone = "graze"; // defensive: a landing between zones scores nothing
+      if (dot) { // bullet hole where the shot landed
+        const m = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        m.setAttribute("cx", pos.x); m.setAttribute("cy", pos.y); m.setAttribute("r", "4.5");
+        m.setAttribute("fill", "#0b0e14"); m.setAttribute("stroke", "#ffffff"); m.setAttribute("stroke-width", "2");
+        dot.parentNode.appendChild(m);
+      }
+      if (win) { resultEl.className = "target-result win"; resultEl.textContent = "HEAD — BULLSEYE! AUTOMATIC WIN"; }
+      else if (zone === "miss") { resultEl.className = "target-result miss"; resultEl.textContent = "TIME UP — YOU HESITATED. THE SHOT IS LOST."; }
+      else if (zone === "graze") { resultEl.className = "target-result miss"; resultEl.textContent = "GRAZED WIDE — NO DAMAGE."; }
+      else { resultEl.className = "target-result hit"; resultEl.textContent = `HIT — ${zone.toUpperCase()} · +${dmg} DAMAGE${bonus ? ` (+${bonus} BONUS)` : ""}`; }
+      btn.removeEventListener("click", fire);
+      btn.textContent = "CONTINUE";
+      btn.onclick = () => {
+        this.hideModal();
+        if (win) this.settleFight(p, card, cv, chosenW, chosenB, 0, "head bullseye", true);
+        else if (zone === "miss") this.settleFight(p, card, cv, chosenW, chosenB, 0, "missed — no damage");
+        else if (zone === "graze") this.settleFight(p, card, cv, chosenW, chosenB, 0, "grazed wide — no damage");
+        else this.settleFight(p, card, cv, chosenW, chosenB, dmg, `hits ${zone} (+${dmg})`);
+      };
+    };
+    const fire = () => finish(false);
+    btn.addEventListener("click", fire);
+
+    fetch("assets/target.svg")
+      .then(r => { if (!r.ok) throw new Error(`target.svg ${r.status}`); return r.text(); })
+      .then(svgText => {
+        wrap.innerHTML = svgText;
+        const svg = wrap.querySelector("svg");
+        if (!svg) throw new Error("no svg element");
+        dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        dot.setAttribute("class", "target-dot");
+        dot.setAttribute("r", String(DOT));
+        dot.setAttribute("fill", "#ff2a1f");
+        svg.appendChild(dot);
+        dot.setAttribute("cx", pos.x); dot.setAttribute("cy", pos.y);
+        svg.addEventListener("click", fire);
+        const start = performance.now();
+        const tick = (now) => {
+          if (fired) return;
+          if (now >= nextPick) {
+            const want = Math.random() < inHead ? HEAD : BODY; // zone weighted by area (~18% head)
+            if (want !== curZone) { curZone = want; pos = randIn(want); } // teleport on zone change
+            dest = randIn(curZone);
+            nextPick = now + 260 + Math.random() * 340;
+          }
+          pos.x += (dest.x - pos.x) * 0.22;
+          pos.y += (dest.y - pos.y) * 0.22;
+          dot.setAttribute("cx", pos.x); dot.setAttribute("cy", pos.y);
+          const left = Math.max(0, DURATION - (now - start));
+          timerEl.textContent = (left / 1000).toFixed(1);
+          timerEl.classList.toggle("low", left < 1000);
+          bar.style.width = `${(left / DURATION) * 100}%`;
+          if (left <= 0) { finish(true); return; }
+          raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      })
+      .catch(() => {
+        // Target asset unavailable (e.g. opened outside the local server):
+        // fall back to the old straight die roll so a fight can still resolve.
+        U.log("Target failed to load — falling back to a straight 1d6 roll.", "warn");
+        const d = d6();
+        this.hideModal();
+        this.settleFight(p, card, cv, chosenW, chosenB, d, `dice ${d}`);
+      });
+  }
+
   fightLoss(p) {
     const taker = this.nextAlive(p.id);
     if (taker && p.hand.length > 0) {
       const taken = p.hand[Math.floor(Math.random() * p.hand.length)];
       p.hand = p.hand.filter(c => c !== taken);
       if (taken.group === "president" || taken.group === "tape") {
+        // Objective is out of play again — must be found through clues.
         this.scene.setBadge(p.id, false);
+        this.properPile(taken);
         U.log(`${taken.name} is removed from play — it must be found again through clues.`, "bad");
       } else if (taken.type === "equipment") {
+        // Equipment goes to the Clue pile, not the taker's hand.
+        this.properPile(taken);
         U.log(`${taker.name} takes the ${taken.name} (Equipment goes on the Clue pile).`, "warn");
       } else {
+        // Everything else is actually taken into the taker's hand.
         U.log(`${taker.name} takes the ${taken.name} from ${p.name}'s hand.`, "warn");
+        taker.hand.push(taken);
       }
-      // Route to the correct pile — clue cards must go back to the CLUE deck, never
-      // the encounter deck (a stray clue card drawn as an encounter has no stats).
-      this.properPile(taken);
+      this.eliminateIfEmpty(p);
       this.playerPanel(p);
-      this.afterEncounter(true);
-    } else {
-      if (p.hand.length === 0) {
-        p.alive = false;
-        this.scene.setBadge(p.id, false);
-        U.log(`${p.name} has no cards left — OUT OF THE GAME.`, "bad");
-      }
-      this.afterEncounter(true);
+      this.maybeTrimHand(taker, () => this.afterEncounter(true, "loss"));
+      return;
     }
+    this.eliminateIfEmpty(p);
+    this.afterEncounter(true, "loss");
   }
 
   loseCards(p, n, done) {
@@ -1511,6 +1785,7 @@ export class Game {
           if (c.group === "president" || c.group === "tape") { this.specialAvail[c.group] = true; this.scene.setBadge(p.id, false); }
         }
         U.log(`${p.name} loses: ${[...lost].map(c => c.name).join(", ")}.`, "bad");
+        this.eliminateIfEmpty(p);
         this.playerPanel(p);
         done();
       } }),
@@ -1532,8 +1807,31 @@ export class Game {
     this.encounterDiscard.push(card);
   }
 
+  /* "No cards left → you're out" — the one elimination rule, enforced
+     everywhere a hand can be emptied: fight loss (fightLoss), ambush loot
+     (takeCardsUI) and the accident card (loseCards / loseCardsAuto). */
+  eliminateIfEmpty(p) {
+    if (!p || !p.alive || p.hand.length > 0) return;
+    p.alive = false;
+    this.scene.setBadge(p.id, false);
+    U.log(`${p.name} has no cards left — OUT OF THE GAME.`, "bad");
+    this.playerPanel(p);
+  }
+
   /* ================= CLUES & END OF TURN ================= */
-  afterEncounter(cardLost) {
+
+  /* Big finisher for an ended encounter: a strong red/green flash on the
+     board where it happened, "ENCOUNTER LOST / WON" text fading in and out
+     over the spot for a few seconds, plus a thud (loss) or ding (win).
+     The sound is skipped for CPU encounters so a human player can tell
+     their own results apart (hot-seat players are all human — everyone hears). */
+  encounterFinale(outcome) {
+    const p = this.cur();
+    this.fx.finale(p.pos, outcome, !p.ai);
+  }
+
+  afterEncounter(cardLost, outcome) {
+    if (outcome === "win" || outcome === "loss") this.encounterFinale(outcome);
     const p = this.cur();
     const c = this.cells[p.pos];
     this.state = "clue";
@@ -1680,6 +1978,7 @@ export class Game {
       if (c.group === "president" || c.group === "tape") { this.specialAvail[c.group] = true; this.scene.setBadge(p.id, false); }
     }
     U.log(`${p.name} loses: ${lost.map(c => c.name).join(", ")}.`, "bad");
+    this.eliminateIfEmpty(p);
     this.playerPanel(p);
   }
 
@@ -1749,7 +2048,7 @@ export class Game {
       this.discardEncounter(card);
       this.announce(`<b style="color:${p.css}">${p.name}</b> slips past the <b>${card.name}</b>.`, "good");
       this.playerPanel(p);
-      this.afterEncounter(false);
+      this.afterEncounter(false, "win");
     } else {
       this.announce(`<b style="color:${p.css}">${p.name}</b> fails to avoid the <b>${card.name}</b> — it attacks! (+1 combat)`, "bad");
       this.aiFight(p, card, 1);
@@ -1760,7 +2059,18 @@ export class Game {
     const weapons = p.hand.filter(c => c.group === "weapon");
     const chosenW = weapons.length ? weapons.reduce((a, b) => (b.weapon > a.weapon ? b : a)) : null;
     const chosenB = p.hand.filter(c => c.befriended);
-    this.resolveFight(p, card, card.combat + cvBonus, chosenW, chosenB);
+    // The CPU plays the same target mini-game: a random landing with the exact
+    // area odds of the human version (head ≈ 18% = automatic win).
+    const A = { head: 70 * 70, x: 22 * 22, n9: 61 * 61 - 22 * 22, n8: 101 * 101 - 61 * 61, n7: 150 * 150 - 101 * 101 };
+    let r = Math.random() * (A.head + A.x + A.n9 + A.n8 + A.n7);
+    let zone, dmg = 0;
+    if ((r -= A.head) <= 0) zone = "head";
+    else if ((r -= A.x) <= 0) { zone = "body X"; dmg = 6; }
+    else if ((r -= A.n9) <= 0) { zone = "body 9"; dmg = 5; }
+    else if ((r -= A.n8) <= 0) { zone = "body 8"; dmg = 4; }
+    else { zone = "body 7"; dmg = 3; }
+    U.log(`${p.name} takes the shot…`);
+    this.settleFight(p, card, card.combat + cvBonus, chosenW, chosenB, dmg, zone === "head" ? "head bullseye" : `hits ${zone} (+${dmg})`, zone === "head");
   }
 
   aiResolveEncounter(p, card) {
@@ -1770,7 +2080,7 @@ export class Game {
       this._endsGrace = true;
       this.clockDeadline();
       Music.startEndgame();
-      U.$("#ends-badge").textContent = "⏱ GAME ENDS IN 3 TURNS";
+      this.updateEndsBadge();
       U.$("#ends-badge").classList.remove("hidden");
       U.log(`⏱ GAME ENDS IN 3 TURNS — the clock is running!`, "warn");
       this.announce(`⏱ <b>GAME ENDS IN 3 TURNS</b> — the clock is running!`, "bad");
@@ -1782,14 +2092,14 @@ export class Game {
       const n = card.cards || 1;
       this.announce(`<b>ACCIDENT!</b> ${p.name} loses ${n} card${n === 1 ? "" : "s"}.`, "bad");
       this.loseCardsAuto(p, n);
-      this.afterEncounter(true);
+      this.afterEncounter(true, "loss");
       return;
     }
     if (card.special === "drunk") {
       this.encounterDiscard.push(card);
       p.drunk = true;
       U.log(`${p.name} meets a drunk and loses the next turn.`, "warn");
-      this.afterEncounter(true);
+      this.afterEncounter(true, "loss");
       return;
     }
     // Some encounters never touch certain characters (e.g. the guards'
@@ -1937,6 +2247,7 @@ export class Game {
   showVictory(p, reason) {
     Music.stop();
     HeliAudio.setActive(false); // the game-over screen covers the island
+    ChopperClip.stop(); // no chopper clip rattling on behind the victory screen
     const box = U.$("#victory-box");
     box.innerHTML = "";
     box.appendChild(U.el("div", { class: "vic-crown", text: "ESCAPED NEW YORK" }));
@@ -1969,11 +2280,10 @@ export class Game {
       <p>At the start of each turn roll <b>two dice</b> = movement points (2-12). Costs: <b>Red 3 · Orange 2 · White/Green 1</b>. You must always move at least one space, may not enter a space twice in one turn, and may not end where you began — but you may <b>end on any reachable space</b>, so you can target orange clue spots and bridges directly. Diagonals are allowed. At the start of each game a few street blocks turn <b>black</b> — they are impassable dead ends. With a <b>CAR</b> (or a <b>CABBIE</b> card), once per turn you may skip the street network entirely: click the car card in your inventory and drive straight to <b>any main clue location</b> on the board — busting through dead ends on the way.</p>
       <h3>ENCOUNTERS</h3>
       <p>After moving, draw one Encounter card. If none of its colors match your space, it is discarded. Otherwise choose:</p>
-      <p class="dim">Some buildings have a signature encounter — ending a turn there triggers it instead of a random card. The <b>N.Y.S.E.</b> rotates between its Wall Street cultists, <b>Sam</b>, and <b>Dario</b> · <b>City Hall</b> is <b>Elon</b> · <b>Madison Sq. Garden</b> is <b>Joe</b> · the <b>Empire State</b> is <b>Donald</b> (“The Donald” — the don of New York) · and the <b>Hospital</b>, <b>Police HQ</b>, <b>U.N.</b>, and <b>the two Museums</b> keep their own gangs.</p>
       <ul>
         <li><b>AVOID</b> — roll 1d6 higher than the Avoid number (Flare Gun +2, once). Fail → forced fight, combat +1.</li>
         <li><b>BEFRIEND</b> — roll higher than the Befriend number; success keeps the card (+1 to combat). Fail → forced fight, combat +1. "—" cannot be befriended. <b>The Duke</b>: offer a Rifle/Pistol, roll 4+.</li>
-        <li><b>FIGHT</b> — 1 weapon + any befriended cards; roll 1d6 + bonuses &gt; combat value. Lose: befriended cards used are discarded, the player to your right takes one of your cards (Equipment → Clue pile). No cards left → out of the game.</li>
+        <li><b>FIGHT</b> — pick 1 weapon + any befriended cards, then <b>take the shot</b>: a red marker jitters around the target — you have <b>3 seconds</b> to fire (FIRE button or click the target). Where it lands is your damage: <b>head = automatic win</b> · body X +6 · 9 +5 · 8 +4 · 7 +3, plus weapon &amp; befriended bonuses, which must beat the combat value. Let the clock run out and the shot is lost. Lose: befriended cards used are discarded, the player to your right takes one of your cards (Equipment → Clue pile). No cards left → out of the game.</li>
       </ul>
       <h3>SPECIAL ENCOUNTERS</h3>
       <p><b>Brain</b> (befriend → +1 clue) · <b>Cabbie</b> (acts as a car) · <b>Drunk</b> (lose next turn) · <b>Accident</b> (1 card from your hand is lost; cannot be avoided) · <b>Heli Patrol</b> (guards' helicopters — they never attack Snake Plissken, he works for them).</p>

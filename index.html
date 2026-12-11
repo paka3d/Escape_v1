@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>ESCAPE FROM NEW YORK — 3D Adventure Boardgame</title>
 <style>
   :root {
@@ -85,7 +85,28 @@
   .btn.gold { background: linear-gradient(180deg, #f3d98b, #d9a520); border-color: #9c7a14; }
   .btn.ghost { background: transparent; color: var(--text); border-color: #4a5568; }
   .btn.ghost:hover { border-color: var(--gold); }
-  #btn-camfree.active { border-color: var(--gold); color: var(--gold-hi); background: rgba(217,165,32,0.14); box-shadow: 0 0 10px rgba(217,165,32,0.25); }
+  /* ---- top-bar menu (dropdown) ---- */
+  #menu-wrap { position: relative; }
+  #btn-menu[aria-expanded="true"] { border-color: var(--gold); color: var(--gold-hi); background: rgba(217,165,32,0.14); box-shadow: 0 0 10px rgba(217,165,32,0.25); }
+  #menu-dropdown {
+    position: absolute; top: calc(100% + 8px); right: 0; z-index: 30;
+    min-width: 224px; padding: 6px;
+    display: flex; flex-direction: column; gap: 2px;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 8px;
+    box-shadow: 0 14px 44px rgba(0,0,0,0.6);
+    backdrop-filter: blur(6px);
+  }
+  .menu-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; text-align: left;
+    font-family: "Arial Black", Arial, sans-serif; font-size: 12px; letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text); background: transparent; border: none; border-radius: 6px;
+    cursor: pointer; white-space: nowrap;
+  }
+  .menu-item:hover { background: rgba(217,165,32,0.16); color: var(--gold-hi); }
+  .menu-item.active { color: var(--gold-hi); }
+  .menu-item.danger:hover { background: rgba(255,90,74,0.14); color: #ff9d94; }
   .btn.big { font-size: 15px; padding: 12px 26px; }
   .abtn {
     font-family: "Arial Black", Arial; font-size: 13px; letter-spacing: 1px;
@@ -142,6 +163,10 @@
     background: repeating-linear-gradient(0deg, transparent 0 6px, rgba(255,255,255,0.16) 6px 9px);
   }
   .ui-panel .panel-resizer:hover, .ui-panel .panel-resizer-v:hover { opacity: 1; background-color: rgba(217,165,32,0.25); }
+  /* touch: let the panel chrome/resizers own the gesture (drag the panel,
+     don't scroll the page), and kill double-tap zoom on tappable bits */
+  .ui-panel .panel-chrome, .ui-panel .panel-resizer, .ui-panel .panel-resizer-v { touch-action: none; }
+  button { touch-action: manipulation; }
   .pp-head { display: flex; align-items: center; gap: 8px; font-size: 15px; }
   .pp-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
   .pp-char { color: var(--dim); font-size: 11px; letter-spacing: 1px; }
@@ -190,6 +215,46 @@
   }
   #cell-tip b { color: var(--gold-hi); }
 
+  /* ============ ENCOUNTER FINISHER (WON / LOST) ============
+     Big result text pinned over the encounter area of the board, fading
+     in and out for ~3 s. Sits above the modal so it stays readable even
+     when a follow-up dialog opens (e.g. COLLECT CLUES) — it never blocks
+     clicks. The board flash itself lives in js/scene3d.js (cellFinale). */
+  #fx-root { position: fixed; inset: 0; z-index: 55; pointer-events: none; overflow: hidden; }
+  .enc-banner {
+    position: absolute; left: 0; top: 0;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    font-family: "Arial Black", Arial, sans-serif;
+    font-size: clamp(12px, 1.7vw, 23px);
+    letter-spacing: 2.5px;
+    padding: 4px 14px 5px;
+    border-radius: 7px;
+    background: rgba(3, 6, 9, 0.6);
+    opacity: 0;
+    animation: encBanner 3s ease forwards;
+    will-change: opacity, transform;
+  }
+  .enc-banner.win {
+    color: #37ff9a;
+    border: 2px solid rgba(55, 255, 154, 0.85);
+    text-shadow: 0 0 14px rgba(55, 255, 154, 0.95), 0 0 40px rgba(55, 255, 154, 0.55);
+    box-shadow: 0 0 30px rgba(55, 255, 154, 0.4), inset 0 0 24px rgba(55, 255, 154, 0.18);
+  }
+  .enc-banner.lose {
+    color: #ff4b41;
+    border: 2px solid rgba(255, 75, 65, 0.85);
+    text-shadow: 0 0 14px rgba(255, 75, 65, 0.95), 0 0 40px rgba(255, 75, 65, 0.55);
+    box-shadow: 0 0 30px rgba(255, 75, 65, 0.4), inset 0 0 24px rgba(255, 75, 65, 0.18);
+  }
+  @keyframes encBanner {
+    0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.82); }
+    16%  { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
+    24%  { transform: translate(-50%, -50%) scale(1); }
+    80%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -54%) scale(1.05); }
+  }
+
   /* ============ CARDS ============ */
   .card {
     width: 170px; min-height: 210px;
@@ -232,6 +297,44 @@
   .card-weapon .card-name { color: #c9d2da; }
   /* Car card glows when it's your turn and you can use it (click → car map) */
   .card.car-ready { border-color: var(--gold) !important; box-shadow: 0 0 14px rgba(217,165,32,0.35); }
+
+  /* ============ ENCOUNTER MODAL ARTWORK ============
+     The encounter modal is a flex row: the card on the left, an artwork column
+     on the right — the location render (orange tiles only) with the title
+     screen's left + bottom fade, and the character art tucked below it,
+     much smaller, slightly overlapping. */
+  /* location nameplate — top-left of the encounter window, above the title */
+  .enc-locname {
+    font-family: "Arial Black", Arial; font-size: 12px; letter-spacing: 4px;
+    color: var(--gold-hi); text-transform: uppercase;
+    margin-bottom: 8px; text-shadow: 0 0 14px rgba(217, 165, 32, 0.35);
+  }
+  .enc-body { display: flex; gap: 18px; align-items: flex-start; }
+  .enc-media { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+  .enc-media:empty { display: none; }
+  /* left + bottom fade, same two nested masks the title-screen slideshow uses */
+  .enc-loc-x { width: 100%; -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.25) 14%, rgba(0,0,0,0.7) 32%, #000 50%); mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.25) 14%, rgba(0,0,0,0.7) 32%, #000 50%); }
+  .enc-loc-y { -webkit-mask-image: linear-gradient(180deg, #000 55%, rgba(0,0,0,0.45) 78%, transparent 96%); mask-image: linear-gradient(180deg, #000 55%, rgba(0,0,0,0.45) 78%, transparent 96%); }
+  .enc-loc { display: block; width: 100%; height: auto; }
+  .enc-char { display: block; width: 54%; height: auto; margin-top: -34px; margin-left: 10px; border: 1px solid var(--panel-line); border-radius: 6px; }
+  @media (max-width: 560px) {
+    .enc-body { flex-direction: column; }
+    .enc-media { width: 100%; }
+    .enc-char { width: 46%; margin-top: -26px; }
+  }
+
+  /* ============ CHOPPER CLIP (helicopter easter egg) ============
+     Clicking a patrol helicopter plays the screen-render clip, lower-right,
+     with its mp3 soundtrack; both fade out together once played. */
+  #chopper-clip {
+    position: fixed; right: 10px; bottom: 10px; z-index: 45;
+    pointer-events: none;
+  }
+  #chopper-video {
+    display: block; width: min(42vw, 680px); height: auto;
+    background: #000; border: 1px solid var(--panel-line); border-radius: 8px;
+  }
+  @media (max-width: 900px) { #chopper-video { width: min(80vw, 680px); } }
 
   /* ============ CAR MAP (minimap window) ============
      2D vector board: white street-block outlines on black, main clue
@@ -301,6 +404,29 @@
   .pick-color { font-size: 10px; letter-spacing: 2px; color: var(--dim); }
   .pick-start { font-size: 10.5px; color: var(--gold); margin: 5px 0; }
   .pick-flavor { font-size: 10.5px; color: var(--dim); line-height: 1.4; }
+
+  /* ============ FIGHT TARGET MINI-GAME ============ */
+  .target-wrap { display: flex; justify-content: center; margin: 4px 0 10px; }
+  .target-wrap svg {
+    height: min(48vh, 430px); width: auto; display: block;
+    border: 1px solid rgba(217,165,32,0.4); border-radius: 8px;
+    cursor: crosshair; box-shadow: inset 0 0 30px rgba(0,0,0,0.55);
+  }
+  .target-dot { filter: drop-shadow(0 0 5px rgba(255,42,31,0.95)) drop-shadow(0 0 14px rgba(255,42,31,0.5)); }
+  .target-timerrow { display: flex; align-items: center; gap: 14px; }
+  .target-timer {
+    font-family: "Courier New", monospace; font-weight: bold; font-size: 26px;
+    letter-spacing: 2px; color: var(--red); min-width: 70px; text-align: right;
+    text-shadow: 0 0 10px rgba(255,59,48,0.5);
+  }
+  .target-timer.low { animation: blink 0.5s step-start infinite; }
+  .target-bartrack { flex: 1; height: 8px; background: #141a26; border: 1px solid #2c3546; border-radius: 4px; overflow: hidden; }
+  .target-bar { height: 100%; width: 100%; background: linear-gradient(90deg, #ff3b30, #d9a520); }
+  .target-result { margin-top: 12px; font-family: "Arial Black"; font-size: 15px; letter-spacing: 1px; text-align: center; min-height: 20px; }
+  .target-result.hit { color: var(--green); text-shadow: 0 0 12px rgba(57,217,122,0.4); }
+  .target-result.win { color: var(--gold-hi); text-shadow: 0 0 12px rgba(243,217,139,0.5); }
+  .target-result.miss { color: var(--red); text-shadow: 0 0 12px rgba(255,90,74,0.4); }
+
   .rules-body h3 { color: var(--gold); font-size: 13px; letter-spacing: 2px; margin: 16px 0 6px; }
   .rules-body p, .rules-body li { font-size: 13px; line-height: 1.55; }
   .rules-body ul { margin-left: 18px; }
@@ -385,6 +511,57 @@
   .stand-line { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,0.04); border-radius: 6px; padding: 9px 14px; font-size: 13.5px; }
   .stand-line .dim { margin-left: auto; }
 
+  /* ============ MOBILE / SMALL-SCREEN LAYOUT ============
+     On phones (and narrow tablets) the desktop layout is cluttered: both
+     HUD panels cover the board and the top bar overflows. So on small
+     screens: compact 44px top bar with icon-only buttons, both panels
+     start MINIMIZED (see js/main.js) and — when expanded — sit as compact
+     sheets that never spill off the screen. The board itself is framed by
+     an aspect-aware start camera (js/scene3d.js). */
+  @media (max-width: 900px) {
+    #topbar { height: 44px; gap: 8px; padding: 0 10px; }
+    .logo { font-size: 15px; letter-spacing: 0.5px; }
+    #clock { font-size: 15px; padding: 2px 8px; letter-spacing: 1px; }
+    #ends-badge { font-size: 11px; padding: 3px 7px; letter-spacing: 0.5px; }
+    .topbtns { gap: 6px; }
+    .topbtns .btn { font-size: 11px; padding: 8px 10px; letter-spacing: 0.5px; }
+    #deck-info { padding: 7px 10px; font-size: 10px; line-height: 1.55; top: 52px; }
+    #deck-info b { font-size: 12px; }
+    /* top strip: deck counts (left) + log chip (right) side by side; the
+       status announce sits below them so nothing overlaps */
+    #announce { top: 106px; left: 10px; right: 10px; transform: none; max-width: none; text-align: left; font-size: 13px; padding: 9px 14px; }
+    /* the desktop flash animation centers via transform — fade only here */
+    @keyframes ann { from { opacity: 0; } to { opacity: 1; } }
+    /* panels: compact sheets that stay inside the screen */
+    #log-panel { right: 8px; top: 52px; width: min(280px, 78vw); height: min(250px, 34vh); }
+    #player-panel { left: 8px; right: auto; top: auto; bottom: 70px; width: min(320px, 84vw); height: min(340px, 46vh); }
+    .ui-panel.minimized { width: auto !important; max-width: 56vw; }
+    /* open panels must sit ABOVE the status banner (they overlap it when expanded) */
+    .ui-panel { z-index: 18; }
+    .card { width: 158px; min-height: 196px; }
+    #phase-buttons { bottom: 12px; gap: 8px; }
+    #phase-buttons .abtn { padding: 12px 18px; font-size: 13px; }
+    .modal-box { padding: 16px 18px; }
+    .setup-body p { font-size: 13px; }
+    /* full-page screens must scroll on short phones instead of clipping */
+    #title-screen, #victory-screen { overflow-y: auto; justify-content: safe center; }
+    .title-inner { padding: 44px 16px 30px; max-width: 560px; }
+    .t-story { font-size: 13px; }
+    .t-controls .label { font-size: 10px; }
+    .pcount { width: 52px; height: 52px; font-size: 19px; }
+  }
+  @media (max-width: 560px) {
+    .logo { display: none; }
+    .tb-lbl { display: none; }
+    #topbar { padding: 0 8px; gap: 6px; }
+    .topbtns { gap: 5px; }
+    .topbtns .btn { padding: 8px 9px; font-size: 14px; }
+    #deck-info { padding: 5px 8px; font-size: 9px; line-height: 1.5; }
+    #deck-info b { font-size: 11px; }
+    #ends-badge { padding: 2px 6px; }
+    #phase-buttons .abtn { padding: 13px 20px; }
+  }
+
   /* scrollbars */
   ::-webkit-scrollbar { width: 8px; }
   ::-webkit-scrollbar-thumb { background: #2c3546; border-radius: 4px; }
@@ -398,14 +575,19 @@
 <div id="hud">
   <div id="topbar">
     <div class="logo">ESCAPE <span class="from">FROM</span> NEW YORK</div>
-    <div id="ends-badge" class="hidden">⏱ GAME ENDS IN 3 TURNS</div>
+    <div id="ends-badge" class="hidden"><span class="tb-keep">⏱</span> <span class="tb-lbl">GAME ENDS IN</span> <span class="tb-keep" id="ends-count">3 TURNS</span></div>
     <div id="clock" class="hidden" title="The 24 hours are up — find the President or the Tape and escape, or the island wins.">24:00:00</div>
     <div class="topbtns">
-      <button class="btn ghost" id="btn-resetcam" title="Reset the view to the default angle">⌂ CAMERA</button>
-      <button class="btn ghost" id="btn-camfree" title="Keep the camera where you put it (off = camera follows the action)">📷 FOLLOW</button>
-      <button class="btn ghost" id="btn-rules">RULES</button>
-      <button class="btn ghost" id="btn-mute" title="Toggle music">🔇 MUTED</button>
-      <button class="btn ghost" id="btn-new">NEW GAME</button>
+      <div id="menu-wrap">
+        <button class="btn ghost" id="btn-menu" title="Game menu" aria-haspopup="true" aria-expanded="false">☰ <span class="tb-lbl">MENU</span></button>
+        <div id="menu-dropdown" class="hidden" role="menu">
+          <button class="menu-item" id="mi-resetcam" role="menuitem" title="Reset the view to the default angle">⌂ <span>Camera</span></button>
+          <button class="menu-item" id="mi-camfree" role="menuitem" title="Camera follows the action — or stays where you put it">📷 <span id="mi-camfree-lbl">Follow</span></button>
+          <button class="menu-item" id="mi-rules" role="menuitem" title="How to play">📖 <span>Rules</span></button>
+          <button class="menu-item" id="mi-mute" role="menuitem" title="Turn sound on or off"><span id="mi-mute-ico">🔊</span> <span id="mi-mute-lbl">Sound On</span></button>
+          <button class="menu-item danger" id="mi-new" role="menuitem" title="Start a fresh game">🔄 <span>New Game</span></button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -437,6 +619,11 @@
 </div>
 
 <div id="modal-root"></div>
+
+<div id="chopper-clip" class="hidden">
+  <video id="chopper-video" src="assets/chopper_Screen_Render0001-0524.mp4" muted playsinline preload="auto"></video>
+</div>
+<audio id="chopper-audio" src="assets/Escape_choppers.mp3" preload="auto"></audio>
 
 <div id="title-screen">
   <div id="title-slideshow"><div id="title-slides"></div></div>

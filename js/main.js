@@ -105,7 +105,12 @@ Music.startTitle();
 /* ============================================================
    HUD panels — drag by the title bar, resize from the bottom (height)
    or right edge (width), minimize/restore with the – button.
+   Built on Pointer Events, so the same gestures work with a mouse,
+   a finger or a pen (touch is what makes this playable on phones).
    ============================================================ */
+const isSmallScreen = () => window.innerWidth <= 900;
+const capture = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch (_) { /* ok */ } };
+
 for (const panel of U.$all(".ui-panel")) {
   const chrome = U.$(".panel-chrome", panel);
   const minBtn = U.$(".panel-min", panel);
@@ -118,60 +123,96 @@ for (const panel of U.$all(".ui-panel")) {
   };
   const minimized = () => panel.classList.contains("minimized");
 
-  minBtn.addEventListener("mousedown", e => e.stopPropagation());
+  minBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   minBtn.addEventListener("click", (e) => { e.stopPropagation(); setMin(!minimized()); });
 
-  // drag (title bar) — a simple click toggles minimize, a drag moves the panel
+  // drag (title bar) — a plain tap toggles minimize, a drag moves the panel
   let drag = null, dragMoved = false;
-  chrome.addEventListener("mousedown", (e) => {
+  chrome.addEventListener("pointerdown", (e) => {
     if (e.target === minBtn) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     const r = panel.getBoundingClientRect();
     drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
     dragMoved = false;
+    capture(chrome, e);
     e.preventDefault();
   });
-  window.addEventListener("mousemove", (e) => {
+  chrome.addEventListener("pointermove", (e) => {
     if (!drag) return;
-    const x = Math.min(Math.max(0, e.clientX - drag.dx), window.innerWidth - 80);
+    dragMoved = true;
+    const x = Math.min(Math.max(0, e.clientX - drag.dx), window.innerWidth - 60);
     const y = Math.min(Math.max(0, e.clientY - drag.dy), window.innerHeight - 40);
     panel.style.left = x + "px";
     panel.style.top = y + "px";
     panel.style.right = "auto";
     panel.style.bottom = "auto";
-    dragMoved = true;
+    panel.style.transform = "none"; // drop the CSS centering, we're placed now
   });
-  window.addEventListener("mouseup", () => { drag = null; });
+  const endDrag = () => { drag = null; };
+  chrome.addEventListener("pointerup", endDrag);
+  chrome.addEventListener("pointercancel", endDrag);
   chrome.addEventListener("click", (e) => {
-    if (dragMoved) { e.preventDefault(); return; } // was a drag, not a click
+    if (dragMoved) { e.preventDefault(); dragMoved = false; return; } // was a drag, not a tap
     setMin(!minimized());
   });
 
   // resize height (bottom edge)
   let rh = null;
-  resNS.addEventListener("mousedown", (e) => {
+  resNS.addEventListener("pointerdown", (e) => {
     rh = panel.getBoundingClientRect().top;
+    capture(resNS, e);
     e.preventDefault();
   });
-  window.addEventListener("mousemove", (e) => {
+  resNS.addEventListener("pointermove", (e) => {
     if (rh === null) return;
     const h = Math.min(Math.max(90, e.clientY - rh), window.innerHeight - rh);
     panel.style.height = h + "px";
   });
-  window.addEventListener("mouseup", () => { rh = null; });
+  const endH = () => { rh = null; };
+  resNS.addEventListener("pointerup", endH);
+  resNS.addEventListener("pointercancel", endH);
 
   // resize width (right edge)
   let rw = null;
-  resEW.addEventListener("mousedown", (e) => {
+  resEW.addEventListener("pointerdown", (e) => {
     rw = panel.getBoundingClientRect().left;
+    capture(resEW, e);
     e.preventDefault();
   });
-  window.addEventListener("mousemove", (e) => {
+  resEW.addEventListener("pointermove", (e) => {
     if (rw === null) return;
     const w = Math.min(Math.max(230, e.clientX - rw), window.innerWidth - rw);
     panel.style.width = w + "px";
   });
-  window.addEventListener("mouseup", () => { rw = null; });
+  const endW = () => { rw = null; };
+  resEW.addEventListener("pointerup", endW);
+  resEW.addEventListener("pointercancel", endW);
 }
+
+/* Mobile: start with both panels tucked away so the board is the whole show —
+   tap a panel's title bar to open it, tap it again to close. On desktop the
+   panels start open, exactly as before. */
+if (isSmallScreen()) {
+  for (const panel of U.$all(".ui-panel")) {
+    panel.classList.add("minimized");
+    const b = U.$(".panel-min", panel);
+    if (b) b.textContent = "+";
+  }
+}
+
+/* Keep panels inside the viewport after a rotation / window resize. */
+window.addEventListener("resize", () => {
+  for (const panel of U.$all(".ui-panel")) {
+    let r = panel.getBoundingClientRect();
+    if (r.width > window.innerWidth - 8) panel.style.width = Math.max(140, window.innerWidth - 16) + "px";
+    if (r.height > window.innerHeight - 56) panel.style.height = Math.max(60, window.innerHeight - 64) + "px";
+    r = panel.getBoundingClientRect();
+    if (r.left < 4) panel.style.left = "8px";
+    if (r.top < 4) panel.style.top = "8px";
+    if (r.right > window.innerWidth - 4) panel.style.left = Math.max(0, window.innerWidth - r.width - 8) + "px";
+    if (r.bottom > window.innerHeight - 4) panel.style.top = Math.max(0, window.innerHeight - r.height - 8) + "px";
+  }
+});
 
 // deck counts in HUD
 function deckInfo() {
