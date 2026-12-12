@@ -266,6 +266,10 @@
   }
   .card:hover { transform: translateY(-2px); }
   .card-sm { width: 118px; min-height: 140px; font-size: 10.5px; padding: 7px 7px 6px; }
+  /* Weapon & equipment tiles in hand: no long description or footer (the full
+     card is one click away), so the player inventory stays short and scannable. */
+  .card.card-compact { min-height: 0; }
+  .card.card-compact .cbody, .card.card-compact .card-foot { display: none; }
   .card-tag { font-size: 9px; letter-spacing: 2px; color: var(--dim); margin-bottom: 3px; }
   .card-name { font-family: "Arial Black"; font-size: 14px; line-height: 1.15; margin-bottom: 7px; letter-spacing: 0.5px; }
   .card-sm .card-name { font-size: 11px; }

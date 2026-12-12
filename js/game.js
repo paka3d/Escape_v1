@@ -273,7 +273,10 @@ export class Game {
       <div class="hand" id="hand"></div>`;
     const hand = U.$("#hand");
     p.hand.forEach(card => {
-      const el = U.cardEl(card, { small: true });
+      // Weapon & equipment tiles render compact in hand — the long description
+      // lives in the click-through modal — so the inventory stays short.
+      const compact = card.type === "equipment" || card.group === "weapon";
+      const el = U.cardEl(card, { small: true, compact });
       const isCar = card.group === "car" || card.special === "cabbie";
       // The car card is special: on your turn it opens the car map window.
       if (isCar && this.canDrive(p)) el.classList.add("car-ready");

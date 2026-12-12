@@ -88,8 +88,9 @@ export const U = {
   cardBody(card) {
     const lines = [];
     if (card.locations) {
+      // the location chips say it all — the old "find the location both clue
+      // cards name…" hint was removed to keep clue cards short
       lines.push(`<div class="clue-loc">${card.locations.map(l => `<span>${l}</span>`).join("<i>·</i>")}</div>`);
-      lines.push(`<div class="dim">Find the location both clue cards name, then exchange them there for THE ${card.group === "tape-clue" ? "TAPE" : "PRESIDENT"}.</div>`);
     }
     if (card.avoid !== undefined) {
       const a = card.avoid === null ? "—" : card.avoid;
@@ -105,7 +106,7 @@ export const U = {
   },
   cardEl(card, opts = {}) {
     const face = U.el("div", {
-      class: `card ${U.cardClass(card)} ${opts.small ? "card-sm" : ""}`,
+      class: `card ${U.cardClass(card)} ${opts.small ? "card-sm" : ""} ${opts.compact ? "card-compact" : ""}`,
       html: `
         <div class="card-tag">${U.cardTag(card)}</div>
         <div class="card-name">${card.name}</div>
