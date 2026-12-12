@@ -1827,10 +1827,12 @@ export class Game {
      board where it happened, "ENCOUNTER LOST / WON" text fading in and out
      over the spot for a few seconds, plus a thud (loss) or ding (win).
      The sound is skipped for CPU encounters so a human player can tell
-     their own results apart (hot-seat players are all human — everyone hears). */
+     their own results apart (hot-seat players are all human — everyone hears).
+     A human player's WIN shows the stamp in 2D at the top of the screen
+     (above any open modal); losses and CPU banners stay pinned to the board. */
   encounterFinale(outcome) {
     const p = this.cur();
-    this.fx.finale(p.pos, outcome, !p.ai);
+    this.fx.finale(p.pos, outcome, !p.ai, !p.ai && outcome === "win");
   }
 
   afterEncounter(cardLost, outcome) {
