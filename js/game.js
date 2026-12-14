@@ -82,6 +82,7 @@ export class Game {
     this.endsIn = 0;
     this._rolling = false;
     this._skipCycle = 0;
+    this._lastLocCard = null; // the signature location encounter drawn this turn, if any
     // Camera mode: true = follow the action (default), false = free (stay where the user put it).
     this.cameraFollow = true;
     try { this.cameraFollow = localStorage.getItem("escape-ny-camfree") !== "1"; } catch (e) { /* ignore */ }
@@ -272,7 +273,16 @@ export class Game {
       </div>
       <div class="hand" id="hand"></div>`;
     const hand = U.$("#hand");
-    p.hand.forEach(card => {
+    // Display order: weapons / equipment / car tiles ride at the TOP of the
+    // inventory, then bridge maps and President/Tape clue cards, then everything
+    // else. Stable sort — ties keep the hand order within each group.
+    const rankOf = c => {
+      if (c.type === "equipment" || c.group === "weapon" || c.group === "car" || c.special === "cabbie") return 0;
+      if (c.group === "map" || c.group === "president-clue" || c.group === "tape-clue") return 1;
+      return 2;
+    };
+    const shown = [...p.hand].sort((a, b) => rankOf(a) - rankOf(b));
+    shown.forEach(card => {
       // Weapon & equipment tiles render compact in hand — the long description
       // lives in the click-through modal — so the inventory stays short.
       const compact = card.type === "equipment" || card.group === "weapon";
@@ -305,12 +315,13 @@ export class Game {
   /* ================= 24-HOUR CLOCK =================
      The story's 24-hour deadline, driven by GAME PROGRESS (not real time):
      - The whole day is split into equal slices: one for every encounter
-       that will be drawn before the "GAME ENDS IN 3 TURNS" card (pass 1 of
-       the deck, then the cards that sit above it in the reshuffled pass),
-       one for that card itself, and one for each of the three final turns
-       it triggers. Drawing an encounter burns its slice (clockBurnEncounter),
-       so the clock always reflects how deep the game has gone — with the
-       standard 31-card deck that is 51 slices ≈ 28 in-game minutes each.
+       drawn before the "GAME ENDS IN 3 TURNS" card (it rides in the initial
+       deck, seeded into the second half of the draw order, so every game is
+       guaranteed to reach its countdown), one for that card itself, and one
+       for each of the three final turns it triggers. Drawing an encounter
+       burns its slice (clockBurnEncounter), so the clock always reflects how
+       deep the game has gone — with the standard 32-card deck that is 52
+       slices ≈ 28 in-game minutes each.
      - When the ends card is drawn, whatever time is left (exactly the three
        final-turn slices, unless a clue exchange skipped a draw) ticks down
        live across those last turns and hits 00:00:00 at the very moment the
@@ -320,10 +331,9 @@ export class Game {
     if (el) el.classList.remove("hidden");
     if (this._clockStarted) return;
     this._clockStarted = true;
-    const N = this.encounterDeck.length; // encounters per full pass of the deck
-    // Pass 1: N draws. Pass 2: the ends card is inserted with
-    // N - floor(N/2) = ceil(N/2) cards above it, so that many more draws
-    // precede it. Then the card itself, plus the three final turns it triggers.
+    const N = this.encounterDeck.length; // cards per full pass of the deck (incl. the ends card)
+    // The ends card sits in the draw order, so the slices model the draws that
+    // precede it plus the card itself and the three final turns it triggers.
     this._clockTotalSlices = N + Math.ceil(N / 2) + 1 + 3;
     this._clockEncounterSlice = 86400 / this._clockTotalSlices; // game-seconds per encounter
     this._clockDraws = 0;
@@ -383,6 +393,7 @@ export class Game {
     this.players = Array.from({ length: n }, (_, i) => ({
       id: i, name: `Player ${i + 1}`, css: null, char: null, ai: false,
       hand: [], pos: 0, startCell: 0, alive: true, drunk: false, bridgeReady: 0, _carUsed: false,
+      beaten: new Set(), // "LOCATION::ENCOUNTER" keys this player has won — never repeat there
     }));
     this.announce(`A nearly destroyed New York City is now a prison for over three million criminals.<br>Every bridge is mined and fenced off. <b>${n} agents</b> enter the island.`);
     this.setLogActors();
@@ -397,6 +408,7 @@ export class Game {
       return {
         id, name, css: ch.css, char: ch, ai,
         hand: [], pos, startCell: pos, alive: true, drunk: false, bridgeReady: 0, _carUsed: false,
+        beaten: new Set(), // "LOCATION::ENCOUNTER" keys this player has won — never repeat there
       };
     };
     this.players = [
@@ -525,6 +537,15 @@ export class Game {
     // the same.
     const seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
     this.encounterDeck = shuffle(DECK_GROUPS.encounter(), seed);
+    // The ends card rides along in the INITIAL deck too (not only after a
+    // reshuffle), so every game has a hard time-based ending: it sits in the
+    // first half of the array = the second half of the draw order, i.e. it is
+    // drawn once roughly half the deck has been seen. Fast games still end by
+    // escape; slow games always reach the 3-turn countdown.
+    {
+      const half = Math.ceil(this.encounterDeck.length / 2);
+      this.encounterDeck.splice(Math.floor(Math.random() * half), 0, this.endsCard);
+    }
     this.encounterDiscard = [];
     this.clueDeck = shuffle(DECK_GROUPS.clue(), (seed ^ 0x9e3779b9) >>> 0);
     this.removeRandomBuildings();
@@ -612,7 +633,11 @@ export class Game {
     if (!p.alive) {
       U.log(`<span style="color:${p.css}">${p.name}</span> is out of the game — skipped.`);
       this._skipCycle++;
-      return this.advanceTurn();
+      // An eliminated player has no turns left to lose — their skipped slot must
+      // NOT consume one of the "GAME ENDS IN 3 TURNS" countdown (that would let
+      // eliminations shorten the endgame). Drunk skips keep the default: a drunk
+      // turn is a real turn the living player sits through and loses.
+      return this.advanceTurn(false);
     }
     const obj = this.objectiveInHand(p);
     if (obj) {
@@ -649,14 +674,18 @@ export class Game {
     const hasCar = !!this.carSource(p);
     this.announce(`<b style="color:${p.css}">${p.name}</b>'s turn — roll two dice for movement points${hasCar ? " · or 🚗 drive with your <b>car</b>" : ""}.`);
     const defs = [{ id: "mp", label: "🎲 ROLL DICE (movement)", cls: "gold big", onClick: () => this.rollMP() }];
-    if (hasCar) defs.push({ id: "car", label: "🚗 USE CAR — drive to a main location", cls: "ghost big", onClick: () => this.carWindow() });
+    if (hasCar) defs.push({ id: "car", label: "USE CAR", cls: "ghost big", onClick: () => this.carWindow() });
     this.setPhaseButtons(defs);
   }
 
-  advanceTurn() {
+  /* `consumesCountdown` — whether this turn transition burns one of the three
+     "GAME ENDS IN 3 TURNS" turns. Only real turns consume it: eliminated
+     players' skipped slots pass false, so the countdown always lasts exactly
+     three turns of actual play, no matter how many players are out. */
+  advanceTurn(consumesCountdown = true) {
     if (this.state === "over") return;
-    // "Game Ends in 3 Turns" countdown: decrements when a turn finishes (after the draw turn)
-    if (this.endsIn > 0) {
+    // "Game Ends in 3 Turns" countdown: decrements when a real turn finishes
+    if (this.endsIn > 0 && consumesCountdown) {
       if (this._endsGrace) {
         this._endsGrace = false;
       } else {
@@ -800,7 +829,7 @@ export class Game {
     // remember the phase so CANCEL can put it back (roll dice / pick a space)
     this._carPrevState = this.state;
     this.state = "car-pick";  // lock board clicks while the map is open
-    U.modal(`🚗 ${src} — DRIVE TO A MAIN LOCATION`, body, [
+    U.modal(`${src} MAP`, body, [
       driveBtn,
       U.el("button", { class: "btn ghost", text: "Cancel — move on foot instead", onclick: () => {
         this.hideModal();
@@ -1273,14 +1302,21 @@ export class Game {
     // Location encounter: certain buildings have their own signature presence
     // (themed to the space). Ending a turn there triggers it — no deck draw.
     // A location may list several; one is picked at random.
+    this._lastLocCard = null; // a deck draw this turn never marks a location win
+    // Signature encounters this player has already won stay beaten — returning to
+    // the location never repeats them for that player. If every signature
+    // encounter here is beaten, the location falls through to the deck draw.
     const locList = (c.name && LOCATION_ENCOUNTERS[c.name]) ? LOCATION_ENCOUNTERS[c.name] : null;
-    if (locList && locList.length) {
-      const loc = locList[Math.floor(Math.random() * locList.length)];
+    const pool = locList ? locList.filter(loc => !p.beaten.has(`${c.name}::${loc.name}`)) : null;
+    if (pool && pool.length) {
+      const loc = pool[Math.floor(Math.random() * pool.length)];
       const card = {
         type: "encounter", id: `loc-${c.name}-${loc.name}`, name: loc.name,
         avoid: loc.avoid, befriend: loc.befriend, combat: loc.combat, text: loc.text,
         colors: ["R", "W", "G"], ephemeral: true, location: c.name,
+        _owner: p, _locKey: `${c.name}::${loc.name}`,
       };
+      this._lastLocCard = card;
       U.log(`The <b>${c.name}</b> is held by <b>${loc.name}</b>.`);
       if (p.ai) { this.aiResolveEncounter(p, card); return; }
       this.showEncounterChoice(card);
@@ -1838,6 +1874,12 @@ export class Game {
   afterEncounter(cardLost, outcome) {
     if (outcome === "win" || outcome === "loss") this.encounterFinale(outcome);
     const p = this.cur();
+    // A won signature location encounter stays beaten for this player: it never
+    // repeats if they return to that location.
+    if (outcome === "win" && this._lastLocCard && this._lastLocCard._owner === p) {
+      p.beaten.add(this._lastLocCard._locKey);
+      this._lastLocCard = null;
+    }
     const c = this.cells[p.pos];
     this.state = "clue";
     this.hideButtons();
@@ -1891,8 +1933,11 @@ export class Game {
     }
     for (let i = 0; i < n; i++) {
       if (this.clueDeck.length === 0) {
-        this.clueDeck = shuffle([...this.clueDiscard]);
+        // The Clue pile holds equipment lost in fights — it recirculates here,
+        // so nothing is permanently removed from the game.
+        this.clueDeck = shuffle([...this.clueDiscard, ...this.cluePile]);
         this.clueDiscard = [];
+        this.cluePile = [];
         U.log("The clue deck is reshuffled.");
       }
       const card = this.clueDeck.pop();

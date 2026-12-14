@@ -10,23 +10,6 @@ function LOCATIONS() {
   return BOARD.locations.length ? BOARD.locations : [];
 }
 
-/* deterministic PRNG so every game uses the same balanced decks */
-function mulberry32(a) {
-  return function () {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-function shuffle(arr, rng) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
 /* ---------- EQUIPMENT DECK (20) ----------
    Each player is dealt one of each: Rifle, Pistol, Flare Gun, Gulf Fire, Homer */
 const EQUIPMENT_TYPES = [
@@ -166,15 +149,8 @@ function buildClueDeck() {
   for (let i = 0; i < 5; i++) deck.push({ type: "clue", id: `cl-mol-${i}`, name: "MOLOTOV COCKTAIL", group: "weapon", weapon: 3, consumable: true, text: "Weapon card. Adds +3 to your combat die roll. May only be used once and must then be discarded." });
   // One map per bridge: a map is never consumed on a successful crossing, so
   // extra copies of the same bridge were dead weight in hand.
-  for (let b = 1; b <= 4; b++) deck.push({ type: "clue", id: `cl-map${b}`, name: `MAP TO BRIDGE ${b}`, group: "map", bridge: b, text: `May be used to escape across Bridge ${b}. To cross: move to the space beside the bridge and draw an encounter. Next turn, if you still hold this map, you may cross. Without the matching map you may not cross that bridge.` });
+  for (let b = 1; b <= 4; b++) deck.push({ type: "clue", id: `cl-map${b}`, name: `MAP TO BRIDGE ${b}`, group: "map", bridge: b, text: `Escape route for Bridge ${b}: stand beside it, survive the encounter, and hold this map — you cross at the start of your next turn.` });
   return deck;
-}
-
-/* ---------- FULL DECK ---------- */
-export function buildDeck() {
-  const all = [...buildEquipmentDeck(), ...buildSpecialDeck(), ...buildEncounterDeck(), ...buildClueDeck()];
-  const rng = mulberry32(Date.now() & 0xffffffff);
-  return shuffle(all, rng);
 }
 
 export const DECK_GROUPS = {

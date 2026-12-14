@@ -173,7 +173,17 @@
   .pp-out { margin-left: auto; color: #ff8080; font-size: 11px; font-family: "Arial Black"; }
   .pp-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: var(--dim); margin: 6px 0 10px; letter-spacing: 0.5px; }
   .pp-obj { color: var(--gold-hi) !important; font-weight: bold; }
-  .hand { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* align-items: flex-start — cards keep their own height instead of stretching
+     to the tallest card in their row; height is content-driven, so borders always
+     wrap the content and never cut text off */
+  .hand { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+  .hand .card { min-height: 0; height: auto; }
+  /* no branding footer inside the inventory tiles — tag + name (and clue
+     locations) only; the footer lives on the full card in the click-through modal */
+  .hand .card .card-foot { display: none; }
+  /* Hand tiles show only tag + name (plus clue locations): descriptions, stat
+     rows and hint lines live in the click-through modal, one click away */
+  .hand .card .cbody, .hand .card .statrow, .hand .card .dim { display: none; }
   .hand-empty { color: var(--dim); font-size: 12px; font-style: italic; }
 
   #phase-buttons {
@@ -266,10 +276,14 @@
   }
   .card:hover { transform: translateY(-2px); }
   .card-sm { width: 118px; min-height: 140px; font-size: 10.5px; padding: 7px 7px 6px; }
-  /* Weapon & equipment tiles in hand: no long description or footer (the full
-     card is one click away), so the player inventory stays short and scannable. */
+  /* Weapon & equipment tiles in hand: compact — description clamped to a few
+     lines, no branding footer (the full card is one click away). */
   .card.card-compact { min-height: 0; }
-  .card.card-compact .cbody, .card.card-compact .card-foot { display: none; }
+  /* compact tiles hide the branding footer; their description now shows (clamped)
+     so uniform-height tiles in the hand stay dense instead of empty */
+  .card.card-compact .card-foot { display: none; }
+  /* Bridge maps & President/Tape clue cards: no branding footer at the bottom */
+  .card.card-nofoot .card-foot { display: none; }
   .card-tag { font-size: 9px; letter-spacing: 2px; color: var(--dim); margin-bottom: 3px; }
   .card-name { font-family: "Arial Black"; font-size: 14px; line-height: 1.15; margin-bottom: 7px; letter-spacing: 0.5px; }
   .card-sm .card-name { font-size: 11px; }

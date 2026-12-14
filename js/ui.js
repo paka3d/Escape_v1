@@ -105,8 +105,11 @@ export const U = {
     return lines.join("") || `<div class="cbody">${card.text || ""}</div>`;
   },
   cardEl(card, opts = {}) {
+    // Bridge maps and the President/Tape clue cards drop the branding footer —
+    // they read cleaner without it.
+    const noFoot = card.group === "map" || card.group === "president-clue" || card.group === "tape-clue";
     const face = U.el("div", {
-      class: `card ${U.cardClass(card)} ${opts.small ? "card-sm" : ""} ${opts.compact ? "card-compact" : ""}`,
+      class: `card ${U.cardClass(card)} ${opts.small ? "card-sm" : ""} ${opts.compact ? "card-compact" : ""} ${noFoot ? "card-nofoot" : ""}`,
       html: `
         <div class="card-tag">${U.cardTag(card)}</div>
         <div class="card-name">${card.name}</div>
