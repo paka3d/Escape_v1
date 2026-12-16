@@ -1083,8 +1083,10 @@ export class Game {
   ambushUI(victim) {
     const p = this.cur();
     this.state = "ambush";
+    const obj = this.objectiveInHand(victim);
     const body = U.el("div", { class: "setup-body", html:
       `<p>You and <b style="color:${victim.css}">${victim.name}</b> end in the same space. You may attempt to <b>AMBUSH</b> them and take two of their cards.</p>
+       ${obj ? `<p><b style="color:#ffd98b">${victim.name} is carrying ${obj.name}!</b> Win this ambush and <b>${obj.name}</b> changes hands — the opportunity to claim it is right here.</p>` : ""}
        <p class="dim">Roll 1-3: not found, no combat. Roll 4-6: both roll 1d6 + weapon + befriended cards; higher wins. Ties are rolled again. The loser moves one space away.</p>` });
     U.modal("AMBUSH?", body, [
       U.el("button", { class: "btn gold", text: "Attempt ambush", onclick: () => { this.hideModal(); this.doAmbush(victim); } }),
@@ -1178,6 +1180,23 @@ export class Game {
       }
     }
     U.log(`${winner.name} wins the ambush!`, "good");
+    // STEAL THE OBJECTIVE: winning the ambush claims whatever the loser carries —
+    // the President or the Tape changes hands on the spot (badges follow it).
+    const stolen = loser.hand.filter(c => c.group === "president" || c.group === "tape");
+    if (stolen.length) {
+      loser.hand = loser.hand.filter(c => !stolen.includes(c));
+      winner.hand.push(...stolen);
+      for (const c of stolen) {
+        this.specialAvail[c.group] = false;
+        this.scene.setBadge(winner.id, true);
+        this.scene.setBadge(loser.id, false);
+      }
+      U.log(`🎯 ${winner.name} strips <b>${stolen.map(c => c.name).join(" & ")}</b> from ${loser.name}!`, "good");
+      this.announce(`<b style="color:${winner.css}">${winner.name}</b> claims <b>${stolen.map(c => c.name).join(" & ")}</b> from <b style="color:${loser.css}">${loser.name}</b>!`, "warn");
+      this.eliminateIfEmpty(loser);
+      this.playerPanel(winner);
+      this.playerPanel(loser);
+    }
     // loser moves one space away
     const { neighbors } = this.board;
     const opts = neighbors[loser.pos].filter(n => n !== loser.pos);
@@ -1324,12 +1343,16 @@ export class Game {
 
   exchangeOffer(p, c) {
     if (!c.landmark) return null;
-    const othersHold = this.players.some(q => q.id !== p.id && this.objectiveInHand(q));
+    // Claimability keys off who LIVES and carries what right now — not off the
+    // specialAvail flags, which can stick false if an objective leaves a hand by
+    // a path that forgets to release it (a stale flag used to lock the exchange
+    // out forever). A dead or escaped rival never blocks the trade.
+    const held = (group) => this.players.some(q => q.alive && this.objectiveInHand(q)?.group === group);
     const pcards = p.hand.filter(x => x.group === "president-clue" && x.locations.includes(c.name));
     const tcards = p.hand.filter(x => x.group === "tape-clue" && x.locations.includes(c.name));
-    if (pcards.length >= 2 && this.specialAvail.president && !othersHold)
+    if (pcards.length >= 2 && !held("president"))
       return { a: pcards[0], b: pcards[1], card: this.deckSpecials.find(x => x.group === "president") };
-    if (tcards.length >= 2 && this.specialAvail.tape && !othersHold)
+    if (tcards.length >= 2 && !held("tape"))
       return { a: tcards[0], b: tcards[1], card: this.deckSpecials.find(x => x.group === "tape") };
     return null;
   }
@@ -2475,7 +2498,7 @@ export class Game {
       <h3>CLUES</h3>
       <p>End a turn in an <b>orange space</b> and draw one Clue card (2 with Homer). Two clue cards naming the same orange space can be <b>exchanged there</b> for THE PRESIDENT or THE TAPE — then you must escape. Hand limit: <b>8 cards</b>. A simultaneous multi-draw (Homer / Brain) never hands you two cards sharing a location — exchange pairs must be assembled across turns.</p>
       <h3>AMBUSH</h3>
-      <p>Two players ending in the same space: one may ambush (roll 4-6 to be found; then both fight). The winner takes two cards; the loser moves one space away — the only time a player may move out of turn.</p>
+      <p>Two players ending in the same space: one may ambush (roll 4-6 to be found; then both fight). The winner takes two cards; the loser moves one space away — the only time a player may move out of turn. Winning an ambush also <b>steals the objective</b>: if the loser carries the President or the Tape, it changes hands on the spot.</p>
       <h3>ESCAPE & WINNING</h3>
       <p>With the President or Tape: escape by <b>Gulf Fire</b> (be at your starting space, it triggers at your next turn start) or a <b>matching bridge map</b> (end beside the bridge with the map — crossing triggers at your next turn start). Only <b>Snake or Brain</b> can fly the Gulf Fire — <b>The Duke and Cabbie escape by bridge only</b>, and <b>The Duke additionally needs a car</b> (or the Cabbie's cab) plus the bridge map. First to escape wins. Beware the switch: if a <b>CPU</b> escapes with only the tape, <b>the tape was switched</b> — a decoy goes with them (🎺), the real tape is still out there, and the game goes on. If the <b>Game Ends in 3 Turns</b> card is drawn: after 3 more turns — winner: Tape → President → most Equipment → most Clues → most cards.</p>` });
     U.modal("RULES — ESCAPE FROM NEW YORK", body, [U.el("button", { class: "btn", text: "Close", onclick: () => this.hideModal() })]);
