@@ -11,12 +11,12 @@ function LOCATIONS() {
 }
 
 /* ---------- EQUIPMENT DECK (20) ----------
-   Each player is dealt one of each: Rifle, Pistol, Flare Gun, Gulf Fire, Homer */
-const EQUIPMENT_TYPES = [
-  { type: "equipment", name: "RIFLE",    group: "weapon",   weapon: 2,  text: "Weapon card. Adds +2 to your combat die roll." },
+   Each player is dealt one of each: MAC-10, Pistol, Flare Gun, Gulf Fire, Homer */
+export const EQUIPMENT_TYPES = [
+  { type: "equipment", name: "MAC-10",   group: "weapon",   weapon: 2,  text: "Weapon card. Adds +2 to your combat die roll." },
   { type: "equipment", name: "PISTOL",   group: "weapon",   weapon: 1,  text: "Weapon card. Adds +1 to your combat die roll." },
   { type: "equipment", name: "FLARE GUN", group: "flare",    text: "Adds +2 to a die roll when avoiding an encounter. May be used once, then discarded." },
-  { type: "equipment", name: "GULF FIRE", group: "gulf",     text: "A jet-boosted sailplane. With the President or the Tape, return to your starting space, then use the Gulf Fire at the start of your next turn to escape New York." },
+  { type: "equipment", name: "GULF FIRE", group: "gulf",     text: "A jet-boosted sailplane. Only SNAKE or BRAIN can fly it: with the President or the Tape, be on your starting space, then use the Gulf Fire at the start of your next turn to escape New York. The DUKE and CABBIE escape by bridge only." },
   { type: "equipment", name: "HOMER",    group: "homer",    text: "Gives information on the location of the President or the Tape. When used, draw two Clue cards instead of one. Used once, then discarded." },
 ];
 function buildEquipmentDeck() {
@@ -41,26 +41,30 @@ function buildSpecialDeck() {
    avoid/befriend: roll strictly higher on one die (null = not possible)
    combat: roll die + weapon + befriended cards must exceed this */
 const ENCOUNTERS = [
-  { name: "SLAG", colors: ["R"], avoid: 4, befriend: null, combat: 8, text: "This barbaric giant is one of Snake's enemies. Champion of the arena of death at Madison Square Garden." },
-  { name: "SLAG", colors: ["R", "W"], avoid: 5, befriend: null, combat: 9, text: "Slag has come out of the arena hungry. No befriend — fight or avoid." },
-  { name: "THE DUKE", colors: ["R", "W"], avoid: 5, befriend: "duke", special: "duke", character: "duke", combat: 7, text: "Boss of New York City — every gang on the island works for him. Holds the President for ransom. To befriend: offer a Rifle or Pistol, then roll 4 or greater." },
-  { name: "ROMERO", colors: ["R", "W"], avoid: 4, befriend: 6, combat: 5, text: "The Duke's lieutenant, known for his teeth filed to points." },
-  { name: "ROMERO", colors: ["G"], avoid: 5, befriend: 5, combat: 4, text: "Romero is collecting 'tribute' in the park district." },
-  { name: "BRAIN", colors: ["W"], avoid: 4, befriend: 5, combat: 4, special: "brain", character: "brain", text: "Criminal mastermind and Snake's old friend. If you successfully befriend Brain, draw one extra Clue card that turn." },
-  { name: "BRAIN", colors: ["R"], avoid: 4, befriend: 5, combat: 4, special: "brain", character: "brain", text: "Brain is testing a homemade gas mine near the bridge approaches." },
-  { name: "MAGGIE", colors: ["W", "G"], avoid: 5, befriend: 5, combat: 3, text: "Brain's girlfriend. Desperate for both of them to escape from New York." },
-  { name: "MAGGIE", colors: ["R"], avoid: 5, befriend: 6, combat: 3, text: "Maggie is running messages between the gangs." },
-  { name: "CABBIE", colors: ["R", "G"], avoid: 5, befriend: 4, combat: 3, special: "cabbie", character: "cabbie", text: "He hid his old cab and plenty of gasoline before the prison wall went up. As long as Cabbie is in your hand, you may move as if you had a car card." },
-  { name: "CABBIE", colors: ["W"], avoid: 5, befriend: 4, combat: 3, special: "cabbie", character: "cabbie", text: "Cabbie respects the Duke's authority — and will take you anywhere in the island." },
+  { name: "SLAG", faction: "legion", colors: ["R"], avoid: 4, befriend: null, combat: 8, text: "This barbaric giant is one of Snake's enemies. Champion of the arena of death at Madison Square Garden." },
+  { name: "SLAG", faction: "legion", colors: ["R", "W"], avoid: 5, befriend: null, combat: 9, text: "Slag has come out of the arena hungry. No befriend — fight or avoid." },
+  { name: "THE DUKE", colors: ["R", "W"], avoid: 5, befriend: "duke", special: "duke", character: "duke", combat: 7, text: "Boss of New York City — every gang on the island works for him. Holds the President for ransom. To befriend: offer a MAC-10 or Pistol, then roll 4 or greater." },
+  { name: "ROMERO", faction: "legion", colors: ["R", "W"], avoid: 4, befriend: 6, combat: 5, text: "The Duke's lieutenant, known for his teeth filed to points." },
+  { name: "ROMERO", faction: "legion", colors: ["G"], avoid: 5, befriend: 5, combat: 4, text: "Romero is collecting 'tribute' in the park district." },
+  { name: "BRAIN", faction: "legion", colors: ["W"], avoid: 4, befriend: 5, combat: 4, special: "brain", character: "brain", text: "Criminal mastermind and Snake's old friend. If you successfully befriend Brain, draw one extra Clue card that turn." },
+  { name: "BRAIN", faction: "legion", colors: ["R"], avoid: 4, befriend: 5, combat: 4, special: "brain", character: "brain", text: "Brain is testing a homemade gas mine near the bridge approaches." },
+  { name: "MAGGIE", faction: "legion", colors: ["W", "G"], avoid: 5, befriend: 5, combat: 3, text: "Brain's girlfriend. Desperate for both of them to escape from New York." },
+  { name: "MAGGIE", faction: "legion", colors: ["R"], avoid: 5, befriend: 6, combat: 3, text: "Maggie is running messages between the gangs." },
+  { name: "CABBIE", faction: "legion", colors: ["R", "G"], avoid: 5, befriend: 4, combat: 3, special: "cabbie", character: "cabbie", text: "He hid his old cab and plenty of gasoline before the prison wall went up. As long as Cabbie is in your hand, you may move as if you had a car card." },
+  { name: "CABBIE", faction: "legion", colors: ["W"], avoid: 5, befriend: 4, combat: 3, special: "cabbie", character: "cabbie", text: "Cabbie respects the Duke's authority — and will take you anywhere in the island." },
+  { name: "PSYCHO METH HEADS", faction: "rival", colors: ["R", "W"], avoid: 5, befriend: 4, combat: 5, text: "Meth-fried husks of the island's former inmates — they fight anything that isn't them." },
+  { name: "RIVAL STREET GANGS (THE DON)", faction: "rival", colors: ["G", "W"], avoid: 4, befriend: 5, combat: 6, text: "Street gangs belonging to Donald - The Don — they answer to no one on the island." },
+  { name: "URBAN SURVIVALIST", faction: "rival", colors: ["W", "G"], avoid: 5, befriend: 4, combat: 4, text: "A hardened survivor of the wall — trusts no legion, trusts no one." },
+  { name: "LONE WOLF (EX-MILITARY)", faction: "rival", colors: ["R", "G"], avoid: 4, befriend: 5, combat: 6, text: "An ex-military soldier gone feral — drills like a sergeant, fights like a wolf." },
   { name: "THE CRAZIES (HORDE)", colors: ["R", "G"], avoid: 6, befriend: null, combat: 6, text: "A hungry horde of the criminally insane comes up from the subways at night. They may not be befriended." },
   { name: "CRAZED INDIVIDUAL", colors: ["G"], avoid: 5, befriend: 4, combat: 3, text: "A single crazed individual wanders the park, searching for food." },
   { name: "CRAZED INDIVIDUAL", colors: ["R"], avoid: 5, befriend: 4, combat: 4, text: "A crazed individual has barricaded a tenement." },
-  { name: "DUKE'S CARAVAN", colors: ["R"], avoid: 5, befriend: 5, combat: 5, text: "The Duke's personal street gang, travelling in a large steam-powered car. May be met as a large caravan." },
-  { name: "DUKE'S CARAVAN", colors: ["W"], avoid: 5, befriend: 6, combat: 5, text: "The caravan is moving a load of 'supplies' through the white district." },
-  { name: "DUKE'S ENFORCER", colors: ["R", "W"], avoid: 5, befriend: 5, combat: 3, text: "A single enforcer for The Duke is watching you from a rooftop." },
-  { name: "DUKE'S ENFORCER", colors: ["G"], avoid: 5, befriend: 5, combat: 3, text: "One of the Duke's thugs is foraging near the park and spots you." },
-  { name: "ROOFTOP GANG", colors: ["W"], avoid: 4, befriend: 5, combat: 4, text: "One of the gangs of thugs The Duke uses to run the island — they hold the white district rooftops." },
-  { name: "ROOFTOP GANG", colors: ["G"], avoid: 4, befriend: 5, combat: 4, text: "The gang is holding a turf dispute over the park district." },
+  { name: "DUKE'S CARAVAN", faction: "legion", colors: ["R"], avoid: 5, befriend: 5, combat: 5, text: "The Duke's personal street gang, travelling in a large steam-powered car. May be met as a large caravan." },
+  { name: "DUKE'S CARAVAN", faction: "legion", colors: ["W"], avoid: 5, befriend: 6, combat: 5, text: "The caravan is moving a load of 'supplies' through the white district." },
+  { name: "DUKE'S ENFORCER", faction: "legion", colors: ["R", "W"], avoid: 5, befriend: 5, combat: 3, text: "A single enforcer for The Duke is watching you from a rooftop." },
+  { name: "DUKE'S ENFORCER", faction: "legion", colors: ["G"], avoid: 5, befriend: 5, combat: 3, text: "One of the Duke's thugs is foraging near the park and spots you." },
+  { name: "ROOFTOP GANG", faction: "legion", colors: ["W"], avoid: 4, befriend: 5, combat: 4, text: "One of the gangs of thugs The Duke uses to run the island — they hold the white district rooftops." },
+  { name: "ROOFTOP GANG", faction: "legion", colors: ["G"], avoid: 4, befriend: 5, combat: 4, text: "The gang is holding a turf dispute over the park district." },
   { name: "PUNK GANG", colors: ["R", "W"], avoid: 4, befriend: 4, combat: 4, text: "The younger criminals assault those unfortunate enough to travel through Punk territory, carrying baseball bats." },
   { name: "PUNK GANG", colors: ["R"], avoid: 5, befriend: 4, combat: 4, text: "A Punk gang blocks the street, demanding 'toll'." },
   { name: "PUNK 'HOT SHOT'", colors: ["R"], avoid: 4, befriend: 5, combat: 4, text: "A single 'hot shot' with a switchblade sizes you up." },

@@ -9,7 +9,7 @@
    ============================================================ */
 import { Scene3D } from "./scene3d.js";
 import { buildCells, BRIDGES } from "./board.js";
-import { DECK_GROUPS, LOCATION_ENCOUNTERS } from "./cards.js";
+import { DECK_GROUPS, LOCATION_ENCOUNTERS, EQUIPMENT_TYPES } from "./cards.js";
 import { locationArt, characterArt } from "./encounter-art.js";
 import { ChopperClip } from "./chopper-clip.js";
 import { U } from "./ui.js";
@@ -53,9 +53,9 @@ const shuffle = (a, seed) => {
 };
 const CHARACTERS = [
   { key: "snake",  name: "SNAKE PLISSKEN", color: 0x39d97a, css: "#39d97a", colorName: "GREEN", start: "WORLD TRADE", hat: "cap",    flavor: "Master criminal ordered by the U.S. government to find the President." },
-  { key: "brain",  name: "BRAIN",          color: 0xff5a4a, css: "#ff5a4a", colorName: "RED",   start: "EAST SIDE",   hat: "visor",  flavor: "Criminal mastermind who tinkers with machines. Once a friend of Snake." },
-  { key: "cabbie", name: "CABBIE",         color: 0x53a8ff, css: "#53a8ff", colorName: "BLUE",  start: "LINCOLN CENTER", hat: "cabbie", flavor: "He hid his old cab and plenty of gasoline before the wall went up." },
-  { key: "duke",   name: "THE DUKE",       color: 0xf2f2f2, css: "#f2f2f2", colorName: "WHITE", start: "GUGGENHEIM MUSEUM", hat: "duke", flavor: "Boss of New York City — every gang on the island works for him. Holds the President." },
+  { key: "brain",  name: "BRAIN",          color: 0xff5a4a, css: "#ff5a4a", colorName: "RED",   start: "EAST SIDE", soloStart: "LIBRARY", hat: "visor",  flavor: "Criminal mastermind who tinkers with machines. Once a friend of Snake." },
+  { key: "cabbie", name: "CABBIE",         color: 0x53a8ff, css: "#53a8ff", colorName: "BLUE",  start: "LINCOLN CENTER", soloStart: "EAST SIDE", hat: "cabbie", flavor: "He hid his old cab and plenty of gasoline before the wall went up." },
+  { key: "duke",   name: "THE DUKE",       color: 0xf2f2f2, css: "#f2f2f2", colorName: "WHITE", start: "GUGGENHEIM MUSEUM", soloStart: "MADISON SQ. GARDEN", hat: "duke", flavor: "Boss of New York City — every gang on the island works for him. Holds the President." },
 ];
 
 export class Game {
@@ -148,13 +148,18 @@ export class Game {
     if (el) el.textContent = `${this.endsIn} ${this.endsIn === 1 ? "TURN" : "TURNS"}`;
   }
 
+  /* Effective starting location for a character: in solo mode the CPU bosses
+     start in their island-appropriate corners (CHARACTERS.soloStart); hot-seat
+     and Snake use the printed start. */
+  startName(ch) { return this.soloMode && ch && ch.soloStart ? ch.soloStart : (ch ? ch.start : "—"); }
+
   /* Starting-space lookup with a safe fallback (in case a landmark tile is
      missing from the board model), so a game can never hard-crash on setup. */
   startPos(ch) {
-    let pos = this.startCellOf[ch.start];
+    let pos = this.startCellOf[this.startName(ch)];
     if (pos === undefined) {
       const fallback = this.cells.find(c => c.type === "O");
-      console.warn(`[game] starting space "${ch.start}" not found on the board — using ${fallback ? fallback.g : "first tile"} instead.`);
+      console.warn(`[game] starting space "${this.startName(ch)}" not found on the board — using ${fallback ? fallback.g : "first tile"} instead.`);
       pos = fallback ? fallback.index : 0;
     }
     return pos;
@@ -267,7 +272,7 @@ export class Game {
         ${!p.alive ? '<span class="pp-out">ELIMINATED</span>' : ""}
       </div>
       <div class="pp-meta">
-        <span>START: ${p.char ? p.char.start : "—"}</span>
+        <span>START: ${this.startName(p.char)}</span>
         <span>POS: ${this.cells[p.pos].name || "STREETS"}</span>
         ${obj ? `<span class="pp-obj">★ ${obj.name}</span>` : ""}
       </div>
@@ -332,10 +337,13 @@ export class Game {
     if (this._clockStarted) return;
     this._clockStarted = true;
     const N = this.encounterDeck.length; // cards per full pass of the deck (incl. the ends card)
-    // The ends card sits in the draw order, so the slices model the draws that
-    // precede it plus the card itself and the three final turns it triggers.
-    this._clockTotalSlices = N + Math.ceil(N / 2) + 1 + 3;
-    this._clockEncounterSlice = 86400 / this._clockTotalSlices; // game-seconds per encounter
+    // The ends card is drawn LAST in the first pass, so the day is split so the
+    // clock lands on the anchor (00:35:00) exactly when it is drawn: N burns
+    // bring 86400 down to the anchor. The deadline phase then folds the last 35
+    // minutes into the three final turns, landing on 00:00:00 at timeUp.
+    const END_ANCHOR = 35 * 60; // 00:35:00 — clock reading when the ends card is drawn
+    this._clockTotalSlices = N;
+    this._clockEncounterSlice = (86400 - END_ANCHOR) / N; // game-seconds per encounter
     this._clockDraws = 0;
     this._clock = 86400;             // 24:00:00 in seconds
     this._clockDeadline = false;
@@ -389,6 +397,7 @@ export class Game {
     U.clearLog();
     U.$("#title-screen").classList.add("hidden");
     if (mode === "solo") { this.startSolo(); return; }
+    this.soloMode = false;
     const n = this.pcount();
     this.players = Array.from({ length: n }, (_, i) => ({
       id: i, name: `Player ${i + 1}`, css: null, char: null, ai: false,
@@ -402,6 +411,7 @@ export class Game {
   }
 
   startSolo() {
+    this.soloMode = true;
     const mk = (id, name, key, ai) => {
       const ch = CHARACTERS.find(c => c.key === key);
       const pos = this.startPos(ch);
@@ -494,7 +504,7 @@ export class Game {
         picker.pos = this.startPos(ch);
         picker.startCell = picker.pos;
         this.pickers.splice(this.pickers.indexOf(ch.key), 1);
-        U.log(`${picker.name} takes <b style="color:${ch.css}">${ch.name}</b> (starts at ${ch.start}).`);
+        U.log(`${picker.name} takes <b style="color:${ch.css}">${ch.name}</b> (starts at ${this.startName(ch)}).`);
         this.pickIdx++;
         if (this.pickIdx >= this.pickingOrder.length) this.finishSetup();
         else this.pickUI();
@@ -503,6 +513,20 @@ export class Game {
     }
     body.appendChild(row);
     U.modal("CHOOSE CHARACTER", body);
+  }
+
+  /* Solo starting hands: Snake carries the full kit (MAC-10, Pistol, Flare Gun,
+     Gulf Fire, Homer); the CPU bosses start lean and island-appropriate — The
+     Duke a Pistol, Brain a bridge map plus a President clue, Cabbie his car and
+     three Molotov cocktails. */
+  dealSoloHands(eq) {
+    const take = (pool, name) => { const i = pool.findIndex(c => c.name === name); return i < 0 ? null : pool.splice(i, 1)[0]; };
+    const byKey = k => this.players.find(p => p.char && p.char.key === k);
+    const snake = byKey("snake"), duke = byKey("duke"), brain = byKey("brain"), cabbie = byKey("cabbie");
+    if (snake) snake.hand = ["MAC-10", "PISTOL", "FLARE GUN", "GULF FIRE", "HOMER"].map(t => take(eq, t)).filter(Boolean);
+    if (duke) duke.hand = ["PISTOL"].map(t => take(eq, t)).filter(Boolean);
+    if (brain) brain.hand = [take(this.clueDeck, `MAP TO BRIDGE ${1 + Math.floor(Math.random() * 4)}`), take(this.clueDeck, "THE PRESIDENT IS AT")].filter(Boolean);
+    if (cabbie) cabbie.hand = [take(this.clueDeck, "CAR"), take(this.clueDeck, "MOLOTOV COCKTAIL"), take(this.clueDeck, "MOLOTOV COCKTAIL"), take(this.clueDeck, "MOLOTOV COCKTAIL")].filter(Boolean);
   }
 
   finishSetup() {
@@ -517,19 +541,21 @@ export class Game {
     this.turn = 0;
 
     const eq = DECK_GROUPS.equipment();
-    const types = ["RIFLE", "PISTOL", "FLARE GUN", "GULF FIRE", "HOMER"];
+    const types = ["MAC-10", "PISTOL", "FLARE GUN", "GULF FIRE", "HOMER"];
     // Deal each player their OWN copies of the equipment cards. eq.find() alone
     // would hand every player the very same object, and every identity-based
     // removal in the engine (hand.filter(c => c !== x)) would then wipe all of
     // a player's copies at once — e.g. one flare shot burning two flare guns.
     const dealt = new Set();
-    this.players.forEach(p => {
-      p.hand = types.map(t => {
-        const c = eq.find(x => x.name === t && !dealt.has(x));
-        dealt.add(c);
-        return c;
+    if (!this.soloMode) {
+      this.players.forEach(p => {
+        p.hand = types.map(t => {
+          const c = eq.find(x => x.name === t && !dealt.has(x));
+          dealt.add(c);
+          return c;
+        });
       });
-    });
+    }
 
     // Island variation: fresh seed each game for the decks, and up to 4 random
     // Red/White/Green blocks turned black (never a starting space, a landmark or a
@@ -537,17 +563,16 @@ export class Game {
     // the same.
     const seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
     this.encounterDeck = shuffle(DECK_GROUPS.encounter(), seed);
-    // The ends card rides along in the INITIAL deck too (not only after a
-    // reshuffle), so every game has a hard time-based ending: it sits in the
-    // first half of the array = the second half of the draw order, i.e. it is
-    // drawn once roughly half the deck has been seen. Fast games still end by
-    // escape; slow games always reach the 3-turn countdown.
-    {
-      const half = Math.ceil(this.encounterDeck.length / 2);
-      this.encounterDeck.splice(Math.floor(Math.random() * half), 0, this.endsCard);
-    }
+    // The ends card rides along in the INITIAL deck at index 0 — the LAST card
+    // drawn in the first pass — so by the time the "GAME ENDS IN 3 TURNS" badge
+    // fires the 24-hour clock is already near its end (~00:35:00): the day
+    // collapses into the final three turns instead of the badge appearing with
+    // 14+ hours left. Fast games still end by escape; slow games always reach
+    // the countdown.
+    this.encounterDeck.splice(0, 0, this.endsCard);
     this.encounterDiscard = [];
     this.clueDeck = shuffle(DECK_GROUPS.clue(), (seed ^ 0x9e3779b9) >>> 0);
+    if (this.soloMode) this.dealSoloHands(eq);
     this.removeRandomBuildings();
     this.clueDiscard = [];
     this.cluePile = [];
@@ -562,7 +587,9 @@ export class Game {
     this.scene.setActive(this.cur().id);
     this.scene.setFocusPiece(this.dofPiece().id);
     this.setLogActors();
-    this.announce(`Each agent is dealt a Rifle, Pistol, Flare Gun, Gulf Fire and Homer.<br><b style="color:${this.cur().css}">${this.cur().name}</b> (White piece) moves first.`, "good");
+    this.announce(this.soloMode
+      ? `Snake carries the full kit — MAC-10, Pistol, Flare Gun, Gulf Fire and Homer. The CPU bosses start lean: The Duke a Pistol, Brain a bridge map and a President clue, Cabbie his car and three Molotovs.<br><b style="color:${this.cur().css}">${this.cur().name}</b> (White piece) moves first.`
+      : `Each agent is dealt a MAC-10, Pistol, Flare Gun, Gulf Fire and Homer.<br><b style="color:${this.cur().css}">${this.cur().name}</b> (White piece) moves first.`, "good");
     this.clockStart();
     this.beginTurn();
   }
@@ -641,10 +668,13 @@ export class Game {
     }
     const obj = this.objectiveInHand(p);
     if (obj) {
-      if (this.hasCard(p, c => c.group === "gulf") && p.pos === p.startCell) {
+      // The Gulf Fire sailplane can only be piloted off the island by Snake or
+      // Brain — The Duke and Cabbie escape by bridge only.
+      const gulfOk = p.char && (p.char.key === "snake" || p.char.key === "brain");
+      if (this.hasCard(p, c => c.group === "gulf") && p.pos === p.startCell && gulfOk) {
         return this.victory(p, `used the GULF FIRE to leave New York with ${obj.name}`);
       }
-      if (p.bridgeReady && this.hasCard(p, c => c.group === "map" && c.bridge === p.bridgeReady)) {
+      if (p.bridgeReady && this.hasCard(p, c => c.group === "map" && c.bridge === p.bridgeReady) && this.canCrossBridge(p)) {
         return this.victory(p, `crossed BRIDGE ${p.bridgeReady} under cover of night with ${obj.name}`);
       }
     }
@@ -1030,8 +1060,16 @@ export class Game {
     proceed();
   }
 
+  /* Does this player hold a car (or the Cabbie's cab)? The Duke needs one on
+     top of a bridge map to make a crossing. */
+  hasCarCard(p) { return p.hand.some(c => c.group === "car" || c.special === "cabbie"); }
+  /* May this character finish a bridge crossing right now? The Duke needs a car. */
+  canCrossBridge(p) { return !p.char || p.char.key !== "duke" || this.hasCarCard(p); }
+
   bridgeOption(p) {
     if (!this.objectiveInHand(p)) return null;
+    // The Duke needs a car (or the Cabbie's cab) AND a bridge map to cross.
+    if (!this.canCrossBridge(p)) return null;
     for (const b of BRIDGES) {
       if (!this.hasCard(p, c => c.group === "map" && c.bridge === b.id)) continue;
       const appIdx = b.approach;
@@ -1477,6 +1515,9 @@ export class Game {
     body.appendChild(U.cardEl(card, {}));
     const media = U.el("div", { class: "enc-media" });
     const loc = locName ? locationArt(locName) : null;
+    // the character art tucks up under the location render ONLY when one exists;
+    // with no location art the negative margin would ride up over the modal title
+    if (loc) media.classList.add("has-loc");
     if (loc) {
       const img = U.el("img", { class: "enc-loc", src: loc, alt: locName || "" });
       img.addEventListener("error", () => img.remove());
@@ -1528,9 +1569,9 @@ export class Game {
   tryBefriend(card) {
     const p = this.cur();
     if (card.special === "duke") {
-      const w = p.hand.find(c => c.name === "RIFLE" || c.name === "PISTOL");
+      const w = p.hand.find(c => c.name === "MAC-10" || c.name === "PISTOL");
       if (!w) {
-        U.modal("THE DUKE", U.el("div", { class: "setup-body", html: "<p>The Duke sneers. To befriend him you must first <b>offer a Rifle or Pistol</b>… and you carry neither.</p>" }), [
+        U.modal("THE DUKE", U.el("div", { class: "setup-body", html: "<p>The Duke sneers. To befriend him you must first <b>offer a MAC-10 or Pistol</b>… and you carry neither.</p>" }), [
           U.el("button", { class: "btn gold", text: "Fight instead", onclick: () => { this.hideModal(); this.tryFight(card, 1); } }),
         ]);
         return;
@@ -1931,6 +1972,7 @@ export class Game {
       this.clueDiscard.push(homer);
       U.log(`${p.name} uses the HOMER — it is discarded.`, "good");
     }
+    const drawnLocs = new Set(); // locations on cards drawn in this simultaneous draw
     for (let i = 0; i < n; i++) {
       if (this.clueDeck.length === 0) {
         // The Clue pile holds equipment lost in fights — it recirculates here,
@@ -1940,8 +1982,18 @@ export class Game {
         this.cluePile = [];
         U.log("The clue deck is reshuffled.");
       }
-      const card = this.clueDeck.pop();
+      let card = this.clueDeck.pop();
       if (!card) { U.log("There are no more Clue cards anywhere — the draw ends here.", "warn"); break; }
+      // Difficulty: a simultaneous multi-draw (Homer / Brain bonus) never hands
+      // out two cards sharing a location — exchange pairs must be assembled
+      // across turns, not won by coincidence. A single draw is unaffected.
+      if (i > 0 && card.locations && card.locations.some(l => drawnLocs.has(l))) {
+        // clash with an earlier card in this same draw — bank it on the discard
+        // pile (it recycles on the next reshuffle) and draw the next card instead
+        this.clueDiscard.push(card);
+        continue;
+      }
+      if (card.locations) for (const l of card.locations) drawnLocs.add(l);
       if (card.group === "car" && this.hasCard(p, c => c.group === "car")) {
         this.clueDiscard.push(card);
         U.log(`${p.name} draws a CAR but already has one — discarded immediately.`, "warn");
@@ -2123,6 +2175,55 @@ export class Game {
     this.settleFight(p, card, card.combat + cvBonus, chosenW, chosenB, dmg, zone === "head" ? "head bullseye" : `hits ${zone} (+${dmg})`, zone === "head");
   }
 
+  /* The Duke's legion knows its boss: no fight — they willingly hand over a
+     clue or equipment card. */
+  dukeLegionEncounter(p, card) {
+    this.encounterDiscard.push(card);
+    if (Math.random() < 0.5) {
+      const t = EQUIPMENT_TYPES[Math.floor(Math.random() * EQUIPMENT_TYPES.length)];
+      p.hand.push({ ...t });
+      U.log(`🎺 <b>${card.name}</b> salutes The Duke and passes a <b>${t.name}</b>.`, "good");
+      this.announce(`<b>${p.name}</b>'s legion hands over a <b>${t.name}</b>.`, "good");
+    } else {
+      this.giveClueCardTo(p);
+    }
+    this.afterEncounter(false);
+  }
+  /* Brain is high in the legion: no fight — an item sometimes, nothing other times. */
+  brainLegionEncounter(p, card) {
+    this.encounterDiscard.push(card);
+    if (Math.random() < 0.5) this.giveClueCardTo(p);
+    else U.log(`${p.name} nods to the legion — nothing changes hands.`, "good");
+    this.afterEncounter(false);
+  }
+  /* Brain can talk his way past the island's outsiders: befriend or evade, never fight. */
+  brainRivalEncounter(p, card) {
+    const d = d6();
+    if (card.befriend !== null && card.befriend !== undefined && d > card.befriend) {
+      this.befriendSuccess(card);
+    } else {
+      this.encounterDiscard.push(card);
+      U.log(`${p.name} talks his way past the <b>${card.name}</b>.`, "good");
+    }
+    this.afterEncounter(false);
+  }
+  /* Cabbie stays neutral: he simply evades the outsiders. */
+  cabbieRivalEncounter(p, card) {
+    this.encounterDiscard.push(card);
+    U.log(`${p.name} — neutral in the island's factions — slips away from the <b>${card.name}</b>.`, "good");
+    this.afterEncounter(false);
+  }
+  /* Hand a CPU a clue card out of thin air (legion tribute). */
+  giveClueCardTo(p) {
+    const c = this.clueDeck.pop() || this.clueDiscard.pop();
+    if (c) {
+      p.hand.push(c);
+      U.log(`${p.name} gains a clue: <b>${c.name}</b>.`, "good");
+    } else {
+      U.log(`Nothing of value changes hands.`, "good");
+    }
+  }
+
   aiResolveEncounter(p, card) {
     if (card.group === "ends") {
       this.encounterDiscard.push(card);
@@ -2160,6 +2261,15 @@ export class Game {
       this.afterEncounter(false);
       return;
     }
+    // --- CPU faction hierarchy: The Duke runs the island ---
+    // Legion cards (Romero, Maggie, Brain, Cabbie, Slag, the Duke's own gangs)
+    // are never fought by The Duke or Brain; the rival outsiders are fought by
+    // The Duke, talked through by Brain, and evaded by the neutral Cabbie.
+    const ckey = p.char && p.char.key;
+    if (ckey === "duke" && card.faction === "legion") return this.dukeLegionEncounter(p, card);
+    if (ckey === "brain" && card.faction === "legion") return this.brainLegionEncounter(p, card);
+    if (ckey === "brain" && card.faction === "rival") return this.brainRivalEncounter(p, card);
+    if (ckey === "cabbie" && card.faction === "rival") return this.cabbieRivalEncounter(p, card);
     const c = this.cells[p.pos];
     if (c.type !== "O" && !card.colors.includes(c.type)) {
       this.encounterDiscard.push(card);
@@ -2171,12 +2281,12 @@ export class Game {
     const avoidOk = card.avoid !== null && card.avoid !== undefined;
     const befOk = card.befriend !== null && card.befriend !== undefined;
     const hasFlare = this.hasCard(p, x => x.group === "flare");
-    const hasGun = p.hand.some(x => x.name === "RIFLE" || x.name === "PISTOL");
+    const hasGun = p.hand.some(x => x.name === "MAC-10" || x.name === "PISTOL");
     // 1) Befriend — allies stay in hand and add +1 combat; The Duke must be offered a gun
     if (befOk) {
       if (card.befriend === "duke") {
         if (hasGun) {
-          const w = p.hand.find(x => x.name === "RIFLE" || x.name === "PISTOL");
+          const w = p.hand.find(x => x.name === "MAC-10" || x.name === "PISTOL");
           p.hand = p.hand.filter(x => x !== w);
           this.clueDiscard.push(w);
           const d = d6();
@@ -2283,10 +2393,19 @@ export class Game {
       : (winner.hand.filter(c => c.type === "equipment" || c.group === "weapon").length
         ? "has the most Equipment cards"
         : (winner.hand.filter(c => c.type === "clue" || c.befriended).length ? "has the most Clue cards" : "has the most cards"));
-    this.showVictory(winner, `The 24 hours are up — "GAME ENDS IN 3 TURNS" expires. ${winner.name} wins (${reason}).`);
+    // If the timer runs out, Snake dies — say so plainly on the end screen.
+    const snakeIn = this.players.some(p => p.char && p.char.key === "snake");
+    const death = snakeIn
+      ? "SNAKE PLISSKEN dies of the 2 microscopic capsules lodged in his arteries, the detonation of the heat sensing charges produced an explosion not bigger than a pinhead. He did not make it out before the timer ran out; the island keeps its toll."
+      : null;
+    this.showVictory(winner, `The 24 hours are up — "GAME ENDS IN 3 TURNS" expires. ${winner.name} wins (${reason}).`, death);
   }
 
   victory(p, reason) {
+    // THE TAPE WAS SWITCHED: a CPU escaping with only the tape is a fake-out —
+    // the game does not end, the jazz plays, and the real tape is still out there.
+    const obj = this.objectiveInHand(p);
+    if (p.ai && obj && obj.group === "tape") return this.tapeSwitch(p);
     this.state = "over";
     this.clockStop();
     this.hideButtons();
@@ -2294,7 +2413,22 @@ export class Game {
     this.showVictory(p, reason);
   }
 
-  showVictory(p, reason) {
+  /* The tape-switch fake-out: a CPU "escapes" holding a decoy tape. The game
+     goes on — play the sting, free the real tape back into circulation (two
+     President/Tape clues can be exchanged for it again), and drop the escaped
+     CPU from the game. */
+  tapeSwitch(p) {
+    Music.jazz();
+    p.hand = p.hand.filter(c => c.group !== "tape");
+    this.specialAvail.tape = true;
+    this.scene.setBadge(p.id, false);
+    p.alive = false;
+    U.log(`🎺 THE TAPE WAS SWITCHED — ${p.name} escapes with a decoy!`, "warn");
+    this.announce(`🎺 <b>THE TAPE WAS SWITCHED!</b> ${p.name} slips away with a decoy — the real tape is still out there. The game goes on.`, "warn");
+    this.advanceTurn();
+  }
+
+  showVictory(p, reason, death = null) {
     Music.stop();
     HeliAudio.setActive(false); // the game-over screen covers the island
     ChopperClip.stop(); // no chopper clip rattling on behind the victory screen
@@ -2308,6 +2442,7 @@ export class Game {
       : `<b style="color:${p.css}">${p.name}</b>`;
     box.appendChild(U.el("div", { class: "vic-name", html: nameHtml }));
     box.appendChild(U.el("div", { class: "vic-reason", text: reason }));
+    if (death) box.appendChild(U.el("div", { class: "vic-death", text: death }));
     const stand = U.el("div", { class: "standings" });
     [...this.players].sort((a, b) => b.hand.length - a.hand.length).forEach(q => {
       stand.appendChild(U.el("div", { class: "stand-line", html: `
@@ -2332,17 +2467,17 @@ export class Game {
       <p>After moving, draw one Encounter card. If none of its colors match your space, it is discarded. Otherwise choose:</p>
       <ul>
         <li><b>AVOID</b> — roll 1d6 higher than the Avoid number (Flare Gun +2, once). Fail → forced fight, combat +1.</li>
-        <li><b>BEFRIEND</b> — roll higher than the Befriend number; success keeps the card (+1 to combat). Fail → forced fight, combat +1. "—" cannot be befriended. <b>The Duke</b>: offer a Rifle/Pistol, roll 4+.</li>
+        <li><b>BEFRIEND</b> — roll higher than the Befriend number; success keeps the card (+1 to combat). Fail → forced fight, combat +1. "—" cannot be befriended. <b>The Duke</b>: offer a MAC-10/Pistol, roll 4+.</li>
         <li><b>FIGHT</b> — pick 1 weapon + any befriended cards, then <b>take the shot</b>: a red marker jitters around the target — you have <b>3 seconds</b> to fire (FIRE button or click the target). Where it lands is your damage: <b>head = automatic win</b> · body X +6 · 9 +5 · 8 +4 · 7 +3, plus weapon &amp; befriended bonuses, which must beat the combat value. Let the clock run out and the shot is lost. Lose: befriended cards used are discarded, the player to your right takes one of your cards (Equipment → Clue pile). No cards left → out of the game.</li>
       </ul>
       <h3>SPECIAL ENCOUNTERS</h3>
       <p><b>Brain</b> (befriend → +1 clue) · <b>Cabbie</b> (acts as a car) · <b>Drunk</b> (lose next turn) · <b>Accident</b> (1 card from your hand is lost; cannot be avoided) · <b>Heli Patrol</b> (guards' helicopters — they never attack Snake Plissken, he works for them).</p>
       <h3>CLUES</h3>
-      <p>End a turn in an <b>orange space</b> and draw one Clue card (2 with Homer). Two clue cards naming the same orange space can be <b>exchanged there</b> for THE PRESIDENT or THE TAPE — then you must escape. Hand limit: <b>8 cards</b>.</p>
+      <p>End a turn in an <b>orange space</b> and draw one Clue card (2 with Homer). Two clue cards naming the same orange space can be <b>exchanged there</b> for THE PRESIDENT or THE TAPE — then you must escape. Hand limit: <b>8 cards</b>. A simultaneous multi-draw (Homer / Brain) never hands you two cards sharing a location — exchange pairs must be assembled across turns.</p>
       <h3>AMBUSH</h3>
       <p>Two players ending in the same space: one may ambush (roll 4-6 to be found; then both fight). The winner takes two cards; the loser moves one space away — the only time a player may move out of turn.</p>
       <h3>ESCAPE & WINNING</h3>
-      <p>With the President or Tape: escape by <b>Gulf Fire</b> (be at your starting space, it triggers at your next turn start) or a <b>matching bridge map</b> (end beside the bridge with the map — crossing triggers at your next turn start). First to escape wins. If the <b>Game Ends in 3 Turns</b> card is drawn: after 3 more turns — winner: Tape → President → most Equipment → most Clues → most cards.</p>` });
+      <p>With the President or Tape: escape by <b>Gulf Fire</b> (be at your starting space, it triggers at your next turn start) or a <b>matching bridge map</b> (end beside the bridge with the map — crossing triggers at your next turn start). Only <b>Snake or Brain</b> can fly the Gulf Fire — <b>The Duke and Cabbie escape by bridge only</b>, and <b>The Duke additionally needs a car</b> (or the Cabbie's cab) plus the bridge map. First to escape wins. Beware the switch: if a <b>CPU</b> escapes with only the tape, <b>the tape was switched</b> — a decoy goes with them (🎺), the real tape is still out there, and the game goes on. If the <b>Game Ends in 3 Turns</b> card is drawn: after 3 more turns — winner: Tape → President → most Equipment → most Clues → most cards.</p>` });
     U.modal("RULES — ESCAPE FROM NEW YORK", body, [U.el("button", { class: "btn", text: "Close", onclick: () => this.hideModal() })]);
   }
 }

@@ -97,7 +97,7 @@ export const U = {
       const b = card.befriend === null ? "—" : (typeof card.befriend === "string" ? "4+*" : card.befriend);
       const c = card.combat === null ? "—" : card.combat;
       lines.push(`<div class="statrow"><span>AVOID &gt; ${a}</span><span>BEFRIEND &gt; ${b}</span><span>FIGHT &gt; ${c}</span></div>`);
-      if (card.special === "duke") lines.push(`<div class="dim">* Offer a Rifle or Pistol, then roll 4 or greater.</div>`);
+      if (card.special === "duke") lines.push(`<div class="dim">* Offer a MAC-10 or Pistol, then roll 4 or greater.</div>`);
     }
     if (card.weapon) lines.push(`<div class="statrow"><span>COMBAT +${card.weapon}</span>${card.consumable ? "<span>ONE USE</span>" : ""}</div>`);
     if (card.text) lines.push(`<div class="cbody">${card.text}</div>`);

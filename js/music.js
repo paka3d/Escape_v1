@@ -32,6 +32,8 @@ for (const a of ALL) a.muted = muted;
 
 let current = null; // "title" | "game" | "endgame" | null
 
+const JAZZ_SRC = "assets/escape_jazz.mp3";
+
 export const Music = {
   get muted() { return muted; },
 
@@ -79,6 +81,17 @@ export const Music = {
   stop() {
     current = null;
     for (const a of ALL) { a.pause(); a.currentTime = 0; }
+  },
+
+  /* One-shot sting for the tape-switch fake-out. Honours the mute toggle. */
+  jazz() {
+    if (muted) return;
+    try {
+      const a = new Audio(JAZZ_SRC);
+      a.loop = false;
+      a.volume = 0.7;
+      a.play().catch(() => { /* autoplay blocked — the sting is a flourish, skip it */ });
+    } catch (e) { /* no audio support — ignore */ }
   },
 
   /* Toggle mute; returns the new muted state */
