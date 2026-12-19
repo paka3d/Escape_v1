@@ -292,6 +292,11 @@ class SelectiveBokehPass extends Pass {
   }
 }
 
+/* Global strength knob for the depth-of-field effect (scales both the
+   aperture and the blur cap in setDof()). 1 = full cinematic bokeh;
+   lower = gentler background blur around the player's piece. */
+const DOF_STRENGTH = 0.4;
+
 /* getFocusObject: () => Object3D|null — the player's game piece (the DOF
    sharp-focus target). */
 export function setupPostFX(renderer, scene, camera, getFocusObject) {
@@ -335,8 +340,8 @@ export function setupPostFX(renderer, scene, camera, getFocusObject) {
        The effect fades out completely at a wide view (closeness 0). */
     setDof(dist, closeness, dt = 1) {
       const tF = THREE.MathUtils.clamp(dist, camera.near + 0.5, camera.far - 1);
-      const tA = closeness * 0.005;   // shallow focus when close, none when far (kept gentle)
-      const tM = closeness * 0.013;   // up to ~1.3% of the screen height of blur
+      const tA = closeness * 0.005 * DOF_STRENGTH;   // shallow focus when close, none when far
+      const tM = closeness * 0.013 * DOF_STRENGTH;   // blur cap, fraction of screen height
       const k = Math.min(1, dt * 5);
       focus += (tF - focus) * k;
       aperture += (tA - aperture) * k;

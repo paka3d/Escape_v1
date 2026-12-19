@@ -5,7 +5,12 @@ import { Scene3D } from "./scene3d.js";
 import { Game } from "./game.js";
 import { Music } from "./music.js";
 import { U } from "./ui.js";
-import { loadBoard } from "./board.js";
+import { loadBoard, loadLocations } from "./board.js";
+import { maybeRun } from "./autoplay.js";
+
+// dev-only: keep virtual time moving slowly in real time so headless ?sim
+// runs get real seconds to boot the board and play games
+if (new URLSearchParams(location.search).has("sim")) setInterval(() => {}, 100);
 
 // title-screen stars
 const sky = U.$("#title-sky");
@@ -82,13 +87,24 @@ const SLIDES = [
 let scene = null;
 let game = null;
 
-/* Load the board model (assets/Escape_NY_GameBoard_v1.glb), analyze it, then
-   build the 3D scene and the game. Runs before any gameplay. */
+/* Load the board model (assets/Escape_NY_GameBoard_v1.glb) and the landmark
+   building models (assets/Escape_NY_Locations_v1.glb), analyze them, then build
+   the 3D scene and the game. Runs before any gameplay. The landmark buildings
+   are optional garnish — if that file is missing the game still plays (pieces
+   fall back to tile centres); the board itself is mandatory. */
 (async function boot() {
   try {
     const board = await loadBoard();
-    scene = new Scene3D(U.$("#scene"), board.scene);
+    let locScene = null;
+    try {
+      locScene = await loadLocations();
+    } catch (err) {
+      console.warn("[boot] landmark buildings not loaded (assets/Escape_NY_Locations_v1.glb):", err);
+    }
+    scene = new Scene3D(U.$("#scene"), board.scene, locScene);
     game = new Game(scene);
+    // dev-only playtest harness: ?sim=N&policy=random|smart drives solo games
+    maybeRun(game);
   } catch (err) {
     console.error("Failed to load the board:", err);
     const el = document.createElement("div");

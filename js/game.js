@@ -275,6 +275,8 @@ export class Game {
         <span>START: ${this.startName(p.char)}</span>
         <span>POS: ${this.cells[p.pos].name || "STREETS"}</span>
         ${obj ? `<span class="pp-obj">★ ${obj.name}</span>` : ""}
+        ${p.allies && p.allies.size ? `<span class="pp-ally">🤝 ${[...p.allies].join(", ")}</span>` : ""}
+        ${p.grudges && p.grudges.size ? `<span class="pp-grudge">🩸 ${[...p.grudges].join(", ")}</span>` : ""}
       </div>
       <div class="hand" id="hand"></div>`;
     const hand = U.$("#hand");
@@ -402,6 +404,7 @@ export class Game {
     this.players = Array.from({ length: n }, (_, i) => ({
       id: i, name: `Player ${i + 1}`, css: null, char: null, ai: false,
       hand: [], pos: 0, startCell: 0, alive: true, drunk: false, bridgeReady: 0, _carUsed: false,
+      allies: new Set(), grudges: new Set(), // lingering relations: allies open doors, grudges hunt you
       beaten: new Set(), // "LOCATION::ENCOUNTER" keys this player has won — never repeat there
     }));
     this.announce(`A nearly destroyed New York City is now a prison for over three million criminals.<br>Every bridge is mined and fenced off. <b>${n} agents</b> enter the island.`);
@@ -418,6 +421,7 @@ export class Game {
       return {
         id, name, css: ch.css, char: ch, ai,
         hand: [], pos, startCell: pos, alive: true, drunk: false, bridgeReady: 0, _carUsed: false,
+        allies: new Set(), grudges: new Set(), // lingering relations: allies open doors, grudges hunt you
         beaten: new Set(), // "LOCATION::ENCOUNTER" keys this player has won — never repeat there
       };
     };
@@ -1062,6 +1066,13 @@ export class Game {
 
   /* Does this player hold a car (or the Cabbie's cab)? The Duke needs one on
      top of a bridge map to make a crossing. */
+  /* Lingering-relation key for an encounter: its faction tag, else its name. */
+  encKey(card) { return card.faction || card.name || "?"; }
+  /* Grudge penalty: fleeing a group makes future encounters with them harder. */
+  grudgeBonus(p, card) { return p.grudges && p.grudges.has(this.encKey(card)) ? 1 : 0; }
+  addAlly(p, card) { if (p.allies) p.allies.add(this.encKey(card)); }
+  addGrudge(p, card) { if (p.grudges) p.grudges.add(this.encKey(card)); }
+
   hasCarCard(p) { return p.hand.some(c => c.group === "car" || c.special === "cabbie"); }
   /* May this character finish a bridge crossing right now? The Duke needs a car. */
   canCrossBridge(p) { return !p.char || p.char.key !== "duke" || this.hasCarCard(p); }
@@ -1407,6 +1418,15 @@ export class Game {
       return;
     }
     this.clockBurnEncounter(); // a card left the deck — its slice of the day is gone
+    // Lingering relations: an ALLY of this group opens the door for free —
+    // befriended factions remember you and let you pass.
+    if (p.allies && p.allies.has(this.encKey(card)) && card.type === "encounter") {
+      this.discardEncounter(card);
+      U.log(`🤝 An ally of the <b>${this.encKey(card)}</b> vouches for ${p.name} — the <b>${card.name}</b> stands down.`, "good");
+      this.announce(`🤝 <b>${p.name}</b>'s ally opens the door — <b>${card.name}</b> stands down.`, "good");
+      this.afterEncounter(false, "win");
+      return;
+    }
     // Player-character encounters (BRAIN / CABBIE / THE DUKE) only happen
     // where that character's piece actually stands — and never against
     // themselves. Anywhere else the card fizzles, like a color mismatch.
@@ -1510,9 +1530,10 @@ export class Game {
     const avoidOk = card.avoid !== null && card.avoid !== undefined;
     const befOk = card.befriend !== null && card.befriend !== undefined;
     const buttons = [];
-    if (avoidOk) buttons.push(U.el("button", { class: "btn", text: `AVOID (roll > ${card.avoid})${this.hasCard(p, x => x.group === "flare") ? " · FLARE +2" : ""}`, onclick: () => { this.hideModal(); this.tryAvoid(card); } }));
+    const gb = this.grudgeBonus(p, card);
+    if (avoidOk) buttons.push(U.el("button", { class: "btn", text: `AVOID (roll > ${card.avoid + gb})${this.hasCard(p, x => x.group === "flare") ? " · FLARE +2" : ""}`, onclick: () => { this.hideModal(); this.tryAvoid(card); } }));
     if (befOk) buttons.push(U.el("button", { class: "btn", text: typeof card.befriend === "string" ? "BEFRIEND (special)" : `BEFRIEND (roll > ${card.befriend})`, onclick: () => { this.hideModal(); this.tryBefriend(card); } }));
-    buttons.push(U.el("button", { class: "btn gold", text: `FIGHT (beat ${card.combat})`, onclick: () => { this.hideModal(); this.tryFight(card, 0); } }));
+    buttons.push(U.el("button", { class: "btn gold", text: `FIGHT (beat ${card.combat + gb})${gb ? " · GRUDGED +1" : ""}`, onclick: () => { this.hideModal(); this.tryFight(card, gb); } }));
     const locName = this.encounterLocName();
     U.modal(`ENCOUNTER — ${card.name}`, this.encounterBody(card, locName), buttons);
     if (locName) {
@@ -1559,15 +1580,16 @@ export class Game {
   tryAvoid(card) {
     const p = this.cur();
     const flare = p.hand.find(c => c.group === "flare");
-    const body = U.el("div", { class: "setup-body", html: `<p>Avoid the <b>${card.name}</b>: roll 1d6 higher than <b>${card.avoid}</b>.</p>${flare ? '<p class="dim">You may use your FLARE GUN (+2) — once, then it is discarded.</p>' : ""}` });
+    const gb = this.grudgeBonus(p, card);
+    const body = U.el("div", { class: "setup-body", html: `<p>Avoid the <b>${card.name}</b>: roll 1d6 higher than <b>${card.avoid + gb}</b>${gb ? ' <span class="dim">(grudged +1)</span>' : ''}.</p>${flare ? '<p class="dim">You may use your FLARE GUN (+2) — once, then it is discarded.</p>' : ""}` });
     const btns = [
-      U.el("button", { class: "btn gold", text: flare ? "AVOID WITH FLARE (+2)" : "AVOID", onclick: () => { this.hideModal(); this.doAvoid(card, !!flare); } }),
-      U.el("button", { class: "btn ghost", text: "FIGHT instead", onclick: () => { this.hideModal(); this.tryFight(card, 0); } }),
+      U.el("button", { class: "btn gold", text: flare ? "AVOID WITH FLARE (+2)" : "AVOID", onclick: () => { this.hideModal(); this.doAvoid(card, !!flare, this.grudgeBonus(p, card)); } }),
+      U.el("button", { class: "btn ghost", text: "FIGHT instead", onclick: () => { this.hideModal(); this.tryFight(card, this.grudgeBonus(p, card)); } }),
     ];
     U.modal("AVOID", body, btns);
   }
 
-  doAvoid(card, useFlare) {
+  doAvoid(card, useFlare, avoidBonus = 0) {
     const p = this.cur();
     const bonus = useFlare ? 2 : 0;
     if (useFlare) {
@@ -1577,9 +1599,11 @@ export class Game {
       U.log(`${p.name} fires the flare gun — +2 to avoid.`);
     }
     const d = 1 + Math.floor(Math.random() * 6);
-    U.log(`${p.name} avoids: rolls ${d}${bonus ? " +2" : ""} = ${d + bonus} (need > ${card.avoid}).`);
-    if (d + bonus > card.avoid) {
+    U.log(`${p.name} avoids: rolls ${d}${bonus ? " +2" : ""} = ${d + bonus} (need > ${card.avoid + avoidBonus}).`);
+    if (d + bonus > card.avoid + avoidBonus) {
       this.discardEncounter(card);
+      this.addGrudge(p, card);
+      U.log(`🩸 You slip past — but <b>${this.encKey(card)}</b> remembers you ran; future encounters with them run harder.`, "warn");
       this.announce(`You slip past the <b>${card.name}</b>${useFlare ? " — the flare dazzles them" : ""}!`, "good");
       this.playerPanel(p);
       this.afterEncounter(false, "win");
@@ -1624,8 +1648,9 @@ export class Game {
     const c = { ...card, id: card.id + "-b" + Math.random().toString(36).slice(2), befriended: true };
     p.hand.push(c);
     this.discardEncounter(card);
+    this.addAlly(p, card);
     if (card.special === "brain") this.brainBonus++;
-    U.log(`${p.name} befriends the <b>${card.name}</b> — held in hand for later use.`, "good");
+    U.log(`${p.name} befriends the <b>${card.name}</b> — held in hand for later use; the <b>${this.encKey(card)}</b> will remember it.`, "good");
     this.announce(`<b>${p.name}</b> befriends the <b>${card.name}</b> (+1 combat).${card.special === "brain" ? " Brain whispers: draw one extra clue." : ""}`, "good");
     this.playerPanel(p);
     this.afterEncounter(false, "win");
@@ -2113,9 +2138,10 @@ export class Game {
     const score = (o) => {
       const c = this.cells[o.dest];
       let s = 0;
-      if (c.landmark) s += 4; // clue opportunity
+      const persona = p.char ? p.char.key : null;
+      if (c.landmark) s += persona === "brain" ? 6 : 4; // clue opportunity (Brain hunts information)
       if (c.type === "O") s += 1;
-      s -= this.players.filter(q => q.alive && q.id !== p.id && q.pos === o.dest).length * 3; // ambush risk
+      s -= this.players.filter(q => q.alive && q.id !== p.id && q.pos === o.dest).length * (persona === "cabbie" ? 1 : 3); // ambush risk (Cabbie shrugs it off)
       const obj = this.objectiveInHand(p);
       if (obj) {
         // Gulf Fire escape only works if the card is actually in hand
@@ -2145,7 +2171,8 @@ export class Game {
     }
     const other = this.players.find(q => q.alive && q.id !== p.id && q.pos === p.pos);
     if (other) {
-      if (Math.random() < 0.6) {
+      const amb = p.char ? (p.char.key === "duke" ? 0.85 : p.char.key === "brain" ? 0.4 : p.char.key === "cabbie" ? 0.25 : 0.6) : 0.6;
+      if (Math.random() < amb) {
         this.announce(`<b style="color:${p.css}">${p.name}</b> spots <b style="color:${other.css}">${other.name}</b> and tries to ambush!`, "warn");
         this.doAmbush(other);
       } else {
@@ -2157,7 +2184,7 @@ export class Game {
     this.encounterPhase();
   }
 
-  aiAvoid(p, card) {
+  aiAvoid(p, card, avoidBonus = 0) {
     const hasFlare = this.hasCard(p, c => c.group === "flare");
     const useFlare = hasFlare && card.avoid >= 5;
     const bonus = useFlare ? 2 : 0;
@@ -2168,9 +2195,11 @@ export class Game {
       U.log(`${p.name} fires the flare gun — +2 to avoid.`);
     }
     const d = d6();
-    U.log(`${p.name} avoids: rolls ${d}${bonus ? " +2" : ""} = ${d + bonus} (need > ${card.avoid}).`);
-    if (d + bonus > card.avoid) {
+    U.log(`${p.name} avoids: rolls ${d}${bonus ? " +2" : ""} = ${d + bonus} (need > ${card.avoid + avoidBonus}).`);
+    if (d + bonus > card.avoid + avoidBonus) {
       this.discardEncounter(card);
+      this.addGrudge(p, card);
+      U.log(`🩸 ${p.name} slips past — but <b>${this.encKey(card)}</b> remembers it.`, "warn");
       this.announce(`<b style="color:${p.css}">${p.name}</b> slips past the <b>${card.name}</b>.`, "good");
       this.playerPanel(p);
       this.afterEncounter(false, "win");
@@ -2301,6 +2330,10 @@ export class Game {
       this.afterEncounter(false);
       return;
     }
+    // CPU personalities: The Duke fights, Cabbie runs, Brain talks (default order).
+    const gb = this.grudgeBonus(p, card);
+    if (ckey === "duke" && card.type === "encounter") { this.aiFight(p, card, gb); return; }
+    if (ckey === "cabbie" && card.avoid !== null && card.avoid !== undefined) { this.aiAvoid(p, card, gb); return; }
     const avoidOk = card.avoid !== null && card.avoid !== undefined;
     const befOk = card.befriend !== null && card.befriend !== undefined;
     const hasFlare = this.hasCard(p, x => x.group === "flare");
@@ -2339,7 +2372,7 @@ export class Game {
       }
     }
     // 3) Fight
-    this.aiFight(p, card, 0);
+    this.aiFight(p, card, gb);
   }
 
   async aiTurn() {

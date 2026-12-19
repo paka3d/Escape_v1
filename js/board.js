@@ -11,11 +11,21 @@
    Re-exporting a new board GLB "just works" as long as the tile
    materials keep those names and the orange tiles keep recognizable
    landmark names.
+
+   The landmark buildings that stand on the orange clue tiles live in a
+   second model, assets/Escape_NY_Locations_v1.glb (loadLocations()).
+   Its node transforms are board-world coordinates already (the models
+   were placed against the board in Blender), so its scene is mounted
+   as-is. Each building carries four empty children named "…_P1" …
+   "…_P4" marking where player pieces stand on the tile, outside the
+   building; they are collected here as world-space anchors on the
+   matching cells (cell.anchors).
    ============================================================ */
 import * as THREE from "three";
 import { GLTFLoader } from "../assets/GLTFLoader.js";
 
 const BOARD_URL = "assets/Escape_NY_GameBoard_v1.glb";
+const LOCATIONS_URL = "assets/Escape_NY_Locations_v1.glb";
 
 export const CELL = {
   COST: { R: 3, O: 2, W: 1, G: 1 },
@@ -60,6 +70,24 @@ function canonFor(nodeName) {
     }
   }
   return null;
+}
+
+/* Loose node-name → canonical-location matcher for the locations GLB:
+   building node names carry export decoration ("NYSE_Building_UV_bake",
+   "The MET Museum Of Art_UV_Bake", "Bellview_Hospital_UV_Bake", …), so
+   exact alias matching is not enough. The longest alias contained in the
+   normalized name wins; the minimum length of 2 keeps the short names
+   "U.N." / "N.Y.U" working. Returns the canonical name or null. */
+function canonForNodeName(nodeName) {
+  const n = normName(nodeName);
+  if (!n) return null;
+  let best = null, bestLen = 0;
+  for (const [canon, aliases] of LOCATION_ALIASES) {
+    for (const a of aliases) {
+      if (a.length >= 2 && n.includes(a) && a.length > bestLen) { best = canon; bestLen = a.length; }
+    }
+  }
+  return best;
 }
 
 /* ================= geometry helpers (WORLD space, XZ plane) ================= */
@@ -241,6 +269,7 @@ export const BOARD = {
   byXY: {},         // name/node-name -> cell index (compat lookup)
   bridges: [],      // {id, label, approach, axis, roadY, lightsPos, numPos}
   locations: [],    // canonical names of the orange spaces
+  landmarks: {},     // canonical name -> { node, anchors } (locations GLB)
   island: null,     // {cx, cz, bbox}
 };
 export const BRIDGES = BOARD.bridges;
@@ -508,6 +537,91 @@ export function loadBoard() {
   return _loading;
 }
 let _gltfScene = null;
+
+/* ================= location landmark buildings =================
+   assets/Escape_NY_Locations_v1.glb holds one building model per main
+   clue location. The models were placed against the board in Blender, so
+   their node transforms are board-world coordinates already: the scene is
+   mounted into the main scene as-is (see Scene3D.addLandmarks).
+
+   Each building node carries four empty children named "…_P1" … "…_P4" —
+   the artist-marked standing spots on the orange tile, outside the building
+   footprint. analyzeLocations() collects them as world-space anchors and
+   stores them on the matching board cells (cell.anchors), so player pieces
+   never end up inside a landmark building when they move on to the tile.
+   Naming convention (for future re-exports): the building node name must
+   contain a recognizable location alias (canonForNodeName), and its P-child
+   names must end in P1…P4. */
+
+const P_CHILD_RE = /_?P([1-4])$/i;
+
+function analyzeLocations(root) {
+  root.updateMatrixWorld(true);
+  const byCanon = new Map();   // canonical location -> { node, anchors: [{n, p}] }
+  const unmatchedNodes = [];
+
+  root.traverse((o) => {
+    const m = P_CHILD_RE.exec(o.name || "");
+    if (!m) return;
+    // walk up to the building node (nearest ancestor that is a mesh)
+    let b = o.parent;
+    while (b && !b.isMesh) b = b.parent;
+    const canon = b ? canonForNodeName(b.name) : null;
+    if (!canon) { unmatchedNodes.push(o.name); return; }
+    let entry = byCanon.get(canon);
+    if (!entry) { entry = { node: b, anchors: [] }; byCanon.set(canon, entry); }
+    const wp = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+    entry.anchors.push({ n: parseInt(m[1], 10), p: wp });
+  });
+
+  // attach the anchors to the matching board cells
+  const landmarks = {};
+  let matchedCells = 0;
+  for (const c of BOARD.cells) {
+    if (!c.landmark || !c.name) continue;
+    const entry = byCanon.get(c.name);
+    if (entry) {
+      c.anchors = entry.anchors
+        .slice()
+        .sort((a, b) => a.n - b.n)
+        .map(a => [a.p.x, a.p.y, a.p.z]);
+      landmarks[c.name] = entry;
+      matchedCells++;
+    } else {
+      console.warn(`[locations] no landmark building found for location "${c.name}" — pieces will stand at the tile centre there.`);
+    }
+  }
+  // buildings that matched no board location are still mounted (they are in
+  // board-world space) but carry no usable anchors — warn so re-exports stay clean
+  for (const [canon, entry] of byCanon) {
+    if (!BOARD.cells.some(c => c.landmark && c.name === canon)) {
+      console.warn(`[locations] building "${entry.node.name}" matches location "${canon}", but the board has no orange tile for it — its P anchors are ignored.`);
+    }
+  }
+  if (unmatchedNodes.length) {
+    console.warn(`[locations] ${unmatchedNodes.length} P-marker node(s) could not be matched to a location: ${unmatchedNodes.join(", ")}`);
+  }
+
+  Object.assign(BOARD, { landmarks });
+  console.info(`[locations] ${byCanon.size} landmark buildings, ${matchedCells} orange tiles with piece anchors.`);
+  return BOARD;
+}
+
+let _loadingLocations = null;
+export function loadLocations() {
+  if (_loadingLocations) return _loadingLocations;
+  _loadingLocations = (async () => {
+    const buf = await (await fetch(LOCATIONS_URL)).arrayBuffer();
+    const loader = new GLTFLoader();
+    const gltf = await new Promise((resolve, reject) => loader.parse(buf, "", resolve, reject));
+    analyzeLocations(gltf.scene);
+    return gltf.scene;
+  })().catch((err) => {
+    _loadingLocations = null;
+    throw err;
+  });
+  return _loadingLocations;
+}
 
 /* Compat: game.js calls buildCells() at construction time (after loadBoard()). */
 export function buildCells() {

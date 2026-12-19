@@ -1,9 +1,11 @@
 /* ============================================================
    ESCAPE FROM NEW YORK — three.js scene
    The island, bridges, wall and water come from the user's 3D model
-   (assets/Escape_NY_GameBoard_v1.glb). Everything else — lights,
-   bridge mine lights + numbers, dice tray, helis, pieces, highlights —
-   is generated in code.
+   (assets/Escape_NY_GameBoard_v1.glb); the landmark buildings on the
+   orange clue tiles come from assets/Escape_NY_Locations_v1.glb (their
+   node transforms are board-world coordinates already — mounted as-is).
+   Everything else — lights, bridge mine lights + numbers, dice tray,
+   helis, pieces, highlights — is generated in code.
    ============================================================ */
 import * as THREE from "three";
 import { OrbitControls } from "../assets/OrbitControls.js";
@@ -32,6 +34,12 @@ function roundRectPath(g, x, y, w, h, r) {
 }
 /* single knob for in-scene text bubble size (world units per canvas pixel) */
 const BUBBLE_SCALE = 0.020;
+/* How strongly the landmark buildings glow by their own baked textures.
+   The night scene lights them dimly otherwise; using each building's
+   base-colour map as its emissive map makes them self-lit (bright texture
+   areas — windows, plazas — also feed the bloom pass). Raise toward 1.0 for
+   a flatter, fully texture-lit look; 0 keeps the old lighting-only look. */
+const LANDMARK_EMISSIVE = 0.55;
 function textSprite(text, opts = {}) {
   const { size = 44, color = "#f5f7fa", bg = "rgba(8,10,14,0.82)", border = "#d9a520", pad = 18, font = "bold", scale = BUBBLE_SCALE } = opts;
   const c = document.createElement("canvas");
@@ -115,6 +123,76 @@ const FACE_QUAT = (() => {
   return q;
 })();
 
+/* Dithered-alpha shader patch for the two baked materials that ship with
+   glTF alphaMode = BLEND (East Side, Bellview Hospital). Blending sorts badly
+   and reads as see-through bands on the facades; a dithered cutout instead
+   discards fragments whose texture alpha falls below a per-pixel dither
+   threshold (interleaved-gradient noise). The alpha sampled is the building's
+   own base-colour map — the same texture the .png stores it in — so the
+   transparency comes straight from the PNG's alpha channel, with no blending
+   and no sort artefacts. */
+const DITHER_ALPHA_RE = /east.?side|bellview/i;
+
+function patchDitheredAlpha(m) {
+  if (!m || m.userData.dithered) return;
+  m.userData.dithered = true;
+  // dithered cutout runs in the opaque pass: no blending, depth stays exact
+  m.transparent = false;
+  m.alphaTest = 0;
+  m.depthWrite = true;
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = `
+      // interleaved-gradient noise -> per-pixel dither threshold in (0,1)
+      float landmarkDither(vec2 frag) {
+        return fract(52.98224 * fract(dot(frag, vec2(0.06711056, 0.00583715))));
+      }
+    ` + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      `#include <map_fragment>
+       // dithered alpha: drop texels whose PNG alpha is below the dither threshold
+       if (sampledDiffuseColor.a < landmarkDither(gl_FragCoord.xy)) discard;`
+    );
+  };
+  // distinct program cache key, else three.js may share the unpatched program
+  m.customProgramCacheKey = () => "landmark-dither";
+  m.needsUpdate = true;
+}
+
+/* Prepare every landmark building material at mount time:
+
+   · Dithered alpha on the two BLEND materials (East Side, Bellview Hospital) —
+     see patchDitheredAlpha().
+   · Force OPAQUE on the rest: their glTF alphaMode is OPAQUE and the bakes'
+     stray transparent texels are export artefacts; blending would punch holes.
+   · Give each material an emissive glow made from its own baked base-colour
+     texture: the buildings read as lit from within instead of catching only
+     the ambient/moon light. Textures are reused as emissive maps (same sRGB
+     colour space), so dark parts of a bake stay dark and bright parts shine. */
+function makeLandmarksEmissive(root) {
+  let dithered = 0;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      if (DITHER_ALPHA_RE.test(m.name || "")) { patchDitheredAlpha(m); dithered++; }
+      else if (m.transparent) {              // BLEND alpha artefact — see above
+        m.transparent = false;
+        m.alphaTest = 0;
+        m.needsUpdate = true;
+      }
+      if (!m.map) continue;                    // only textured building materials
+      if (m.emissiveMap === m.map) continue;   // already done (shared material)
+      m.emissiveMap = m.map;
+      m.emissive.setRGB(1, 1, 1);
+      m.emissiveIntensity = LANDMARK_EMISSIVE;
+      m.needsUpdate = true;                     // emissive map changes the shader define
+    }
+  });
+  if (!dithered) console.warn("[scene] no BLEND-alpha landmark material matched for dithered alpha (East Side / Bellview Hospital) — check material names in the locations GLB.");
+}
+
 /* ---------- piece (player mini) builders ---------- */
 function makePieceMesh(colorHex, hat) {
   const g = new THREE.Group();
@@ -182,7 +260,7 @@ function makeHelicopter() {
    Scene3D
    ============================================================ */
 export class Scene3D {
-  constructor(container, gltfScene) {
+  constructor(container, gltfScene, locScene = null) {
     this.container = container;
     this.board = BOARD;
     this.cells = BOARD.cells;
@@ -212,7 +290,13 @@ export class Scene3D {
     // the bottom of the screen, dice tray in view); narrow/portrait screens
     // (phones) get an adjusted start angle — see that method.
     // Island bounding box (corners) — used to fit the camera for portrait.
+    // The landmark buildings are part of the island's silhouette now, so
+    // their box is unioned in too (tall towers must not be cropped).
     const _box = new THREE.Box3().setFromObject(gltfScene);
+    if (locScene) {
+      locScene.updateMatrixWorld(true);
+      _box.union(new THREE.Box3().setFromObject(locScene));
+    }
     this._islandCorners = [];
     for (const x of [_box.min.x, _box.max.x])
       for (const y of [_box.min.y, _box.max.y])
@@ -249,6 +333,7 @@ export class Scene3D {
     initMats(windowTexture());
     this.buildOcean();
     this.addBoard(gltfScene);
+    this.addLandmarks(locScene);
     this.buildBridgeFx();
     this.buildWallLabel();
     this.buildSky();
@@ -332,6 +417,41 @@ export class Scene3D {
     }
     const missing = this.cells.filter(c => !c.mesh);
     if (missing.length) console.warn("[scene] tiles not found in model:", missing.map(c => c.g).join(", "));
+  }
+
+  /* Mount the landmark building models (assets/Escape_NY_Locations_v1.glb).
+     Their node transforms are board-world coordinates already (the models
+     were placed against the board in Blender), so the scene is added as-is.
+     The P1–P4 standing anchors were collected by board.js analyzeLocations()
+     and stored on the matching cells (cell.anchors) — piece placement reads
+     them via pieceStandPos(). */
+  addLandmarks(locScene) {
+    this.landmarkScene = locScene || null;
+    if (!locScene) {
+      console.warn("[scene] no landmark building model loaded — pieces will stand at landmark tile centres.");
+      return;
+    }
+    makeLandmarksEmissive(locScene);
+    this.scene.add(locScene);
+    locScene.updateMatrixWorld(true);
+  }
+
+  /* Where a piece with the given numeric player id stands on a cell.
+     Landmark (orange) cells carry the building's P1–P4 anchor points, so a
+     piece never ends up inside the landmark building — each player id owns
+     one anchor (id 0 → P1, 1 → P2, …), which also keeps pieces apart when
+     several of them share a tile. Every other cell stands at its centre.
+     The height is always the cell's own ground level (pieceGroundY), so
+     pieces sit on the tile surface exactly as before. */
+  pieceStandPos(cellIndex, slot = 0) {
+    const c = this.cells[cellIndex];
+    const anchors = c && c.anchors;
+    if (anchors && anchors.length) {
+      const s = ((Number.isFinite(slot) ? slot : 0) % anchors.length + anchors.length) % anchors.length;
+      const p = anchors[s];
+      return new THREE.Vector3(p[0], pieceGroundY(c), p[2]);
+    }
+    return new THREE.Vector3(c.x, pieceGroundY(c), c.z);
   }
 
   /* Bridge mine lights (same blinking orange beacons as before) + the yellow
@@ -448,9 +568,10 @@ export class Scene3D {
   }
   setPiecePos(id, cellIndex, y) {
     const p = this.pieces.get(id);
-    const c = this.cells[cellIndex];
-    if (y === undefined) y = pieceGroundY(c);
-    p.group.position.set(c.x, y, c.z);
+    if (!p) return;
+    const pos = this.pieceStandPos(cellIndex, typeof id === "number" ? id : 0);
+    if (y === undefined) y = pos.y;
+    p.group.position.set(pos.x, y, pos.z);
   }
   setActive(id) {
     for (const [pid, p] of this.pieces) {
@@ -705,10 +826,8 @@ export class Scene3D {
   animatePiece(id, cellIndices, speed = 5, onDone) {
     const p = this.pieces.get(id);
     if (!p) { onDone && onDone(); return; }
-    const pts = cellIndices.map(i => {
-      const c = this.cells[i];
-      return new THREE.Vector3(c.x, pieceGroundY(c), c.z);
-    });
+    const slot = typeof id === "number" ? id : 0;
+    const pts = cellIndices.map(i => this.pieceStandPos(i, slot));
     pts.unshift(p.group.position.clone());
     let seg = 0, segT = 0;
     const segDur = 1 / speed;
