@@ -8,9 +8,10 @@
        cell's screen position so it stays pinned to the board while the
        camera moves
      - a "ding" on a win, a "thud" on a loss (see js/sfx.js)
-   A human player's WIN instead shows the stamp in 2D at the top of the
-   screen (above any open modal) — a board-pinned banner can hide behind the
-   collect-clues modal; losses and CPU banners stay on the board.
+   A human player's WIN shows the stamp in 2D at the top of the screen only
+   when a dispense modal (collect clues) is about to open and would hide the
+   board; a win with no clue card or item dispensed pins the stamp over the
+   player's spot on the 3D board. Losses and CPU banners stay on the board.
    ============================================================ */
 import * as THREE from "three";
 import { Sfx } from "./sfx.js";

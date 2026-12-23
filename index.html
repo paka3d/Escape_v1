@@ -390,6 +390,19 @@
   .pip { border-radius: 50%; background: transparent; }
   .pip.on { background: radial-gradient(circle at 35% 35%, #fff2c9, var(--gold)); box-shadow: 0 0 6px rgba(217,165,32,0.7); }
   .dice-row { display: inline-flex; gap: 8px; vertical-align: middle; }
+  /* Car icon inline in text (log lines, banners, buttons): sized in em so it
+     fills the same visual slot the 🚗 emoji used to, in every font context. */
+  .car-ico { height: 1.15em; width: auto; vertical-align: -0.18em; }
+  /* Car-card description modal: the big car sprite sits off to the right of
+     the card face, vertically centred in the box; the text column keeps clear
+     of it because .card has a fixed width. */
+  .modal-box.car-card-modal { position: relative; }
+  .car-hero {
+    position: absolute; right: 22px; top: 50%; transform: translateY(-50%);
+    width: min(40%, 300px); height: auto; pointer-events: none;
+    filter: drop-shadow(0 6px 20px rgba(0,0,0,0.65));
+  }
+  @media (max-width: 560px) { .car-hero { right: 12px; width: 42%; } }
 
   /* ============ MODAL ============ */
   .modal-backdrop {
@@ -573,6 +586,27 @@
     .t-story { font-size: 13px; }
     .t-controls .label { font-size: 10px; }
     .pcount { width: 52px; height: 52px; font-size: 19px; }
+    /* The modal's action bar sticks to the bottom of the scrollable box, so
+       FIRE / CONTINUE (and every other confirm button) is always on screen —
+       no scrolling inside the modal to reach it. */
+    .modal-buttons {
+      position: sticky; bottom: 0;
+      margin: 14px -18px 0;
+      padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+      background: linear-gradient(180deg, rgba(10,13,19,0.75), #0a0d13 45%);
+      border-top: 1px solid var(--panel-line);
+    }
+  }
+  @media (max-width: 900px) and (orientation: portrait) {
+    /* Compact the fight sequence so the whole take-aim → shot → result
+       fits one portrait screen: smaller target, tighter rows, and the long
+       rules paragraph hidden on phones (the in-app RULES keeps it). */
+    .fight-body p.dim { display: none; }
+    .fight-body > p:first-child { font-size: 12.5px; }
+    .target-wrap { margin: 2px 0 6px; }
+    .target-wrap svg { height: min(38vh, 340px); }
+    .target-timer { font-size: 20px; min-width: 56px; letter-spacing: 1px; }
+    .target-result { margin-top: 8px; font-size: 13px; min-height: 16px; }
   }
   @media (max-width: 560px) {
     .logo { display: none; }

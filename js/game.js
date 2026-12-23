@@ -19,6 +19,9 @@ import { EncounterFX } from "./encounter-fx.js";
 
 const sleep = ms => new Promise(res => setTimeout(res, ms));
 const d6 = () => 1 + Math.floor(Math.random() * 6);
+/* Car icon for inline text (log lines, banners, buttons) — fills the same
+   slot the 🚗 emoji used to; .car-ico (index.html) scales it like the emoji. */
+const CAR_ICON = '<img class="car-ico" src="assets/Car_Icon_1.png" alt="car">';
 
 /* Liang–Barsky segment-vs-rectangle test (XZ plane). Used to find which
    blacked-out (DEAD END) blocks the car's straight route smashes through. */
@@ -307,7 +310,14 @@ export class Game {
   }
 
   showCardModal(card) {
-    U.modal("CARD", U.cardEl(card, {}), [U.el("button", { class: "btn", text: "Close", onclick: () => this.hideModal() })]);
+    const m = U.modal("CARD", U.cardEl(card, {}), [U.el("button", { class: "btn", text: "Close", onclick: () => this.hideModal() })]);
+    // Car cards (and the Cabbie's cab) show the car sprite big, off to the
+    // right of the modal — the description modal is where the card reads as
+    // text, and the sprite gives it a face. (The car MAP window stays text-only.)
+    if (card.group === "car" || card.special === "cabbie") {
+      m.box.classList.add("car-card-modal");
+      m.box.appendChild(U.el("img", { class: "car-hero", src: "assets/Car_Icon_1.png", alt: "car" }));
+    }
   }
 
   announce(html, cls = "") {
@@ -706,7 +716,7 @@ export class Game {
       return;
     }
     const hasCar = !!this.carSource(p);
-    this.announce(`<b style="color:${p.css}">${p.name}</b>'s turn — roll two dice for movement points${hasCar ? " · or 🚗 drive with your <b>car</b>" : ""}.`);
+    this.announce(`<b style="color:${p.css}">${p.name}</b>'s turn — roll two dice for movement points${hasCar ? ` · or ${CAR_ICON} drive with your <b>car</b>` : ""}.`);
     const defs = [{ id: "mp", label: "🎲 ROLL DICE (movement)", cls: "gold big", onClick: () => this.rollMP() }];
     if (hasCar) defs.push({ id: "car", label: "USE CAR", cls: "ghost big", onClick: () => this.carWindow() });
     this.setPhaseButtons(defs);
@@ -842,7 +852,7 @@ export class Game {
 
     let sel = null;
     const statusEl = U.el("div", { class: "car-status dim", text: "Hover a white square to see its name — click one to choose your destination." });
-    const driveBtn = U.el("button", { class: "btn gold big", text: "🚗 DRIVE", disabled: "" });
+    const driveBtn = U.el("button", { class: "btn gold big", html: `${CAR_ICON} DRIVE`, disabled: "" });
     const onPick = (c) => {
       if (!c || c.index === p.pos) return;         // you're already standing here
       sel = c;
@@ -937,7 +947,7 @@ export class Game {
     this.state = "anim";
     this.hideButtons();
     this.scene.setHighlights([]);
-    U.log(`🚗 ${p.name} fires up the <b>${src}</b> — straight for <b>${dest.name}</b>!`, "good");
+    U.log(`${CAR_ICON} ${p.name} fires up the <b>${src}</b> — straight for <b>${dest.name}</b>!`, "good");
     // BUSTING THROUGH DEAD ENDS: the straight route smashes through any
     // blacked-out block in its way — a scripted film-clip moment (see below).
     const busted = this.carBustCells(from, destIdx);
@@ -1018,7 +1028,7 @@ export class Game {
     const dest = this.cells[destIdx];
     const src = this.carSource(p) || "CAR";
     this.hideButtons();
-    U.log(`🚗 ${p.name} fires up the <b>${src}</b> — straight for <b>${dest.name}</b>!`, "good");
+    U.log(`${CAR_ICON} ${p.name} fires up the <b>${src}</b> — straight for <b>${dest.name}</b>!`, "good");
     const busted = this.carBustCells(from, destIdx);
     if (busted.length) this.onCarBust(p, busted);
     this.state = "anim";
@@ -1742,7 +1752,7 @@ export class Game {
     const DOT = 13, DURATION = 3000;
     const bonus = (chosenW ? chosenW.weapon : 0) + chosenB.length;
 
-    const body = U.el("div", { class: "setup-body", html: `
+    const body = U.el("div", { class: "setup-body fight-body", html: `
       <p><b>${p.name}</b> vs <b>${card.name}</b> — combat value <b>${cv}</b>${chosenW ? ` · weapon <b>${chosenW.name} (+${chosenW.weapon})</b>` : ""}${chosenB.length ? ` · befriended +${chosenB.length}` : ""}.</p>
       <p class="dim">The red marker is live — you have <b>3 seconds</b> to fire (FIRE button or click the target). Where it lands is your damage: <b>head = automatic win</b> · body X +6 · 9 +5 · 8 +4 · 7 +3, plus your bonuses. Hesitate until the clock runs out and the shot is lost.</p>` });
     const wrap = U.el("div", { class: "target-wrap" });
@@ -1942,6 +1952,7 @@ export class Game {
     if (!p || !p.alive || p.hand.length > 0) return;
     p.alive = false;
     this.scene.setBadge(p.id, false);
+    this.scene.setPieceOut(p.id); // cross the name plate out on the 3D board
     U.log(`${p.name} has no cards left — OUT OF THE GAME.`, "bad");
     this.playerPanel(p);
   }
@@ -1953,23 +1964,29 @@ export class Game {
      over the spot for a few seconds, plus a thud (loss) or ding (win).
      The sound is skipped for CPU encounters so a human player can tell
      their own results apart (hot-seat players are all human — everyone hears).
-     A human player's WIN shows the stamp in 2D at the top of the screen
-     (above any open modal); losses and CPU banners stay pinned to the board. */
-  encounterFinale(outcome) {
+     screenStamp chooses where a human player's WIN stamp goes: 2D at the top
+     of the screen (only when a dispense modal is about to open and would
+     cover the board), or pinned over the player's spot on the board. */
+  encounterFinale(outcome, screenStamp = true) {
     const p = this.cur();
-    this.fx.finale(p.pos, outcome, !p.ai, !p.ai && outcome === "win");
+    this.fx.finale(p.pos, outcome, !p.ai, !p.ai && outcome === "win" && screenStamp);
   }
 
   afterEncounter(cardLost, outcome) {
-    if (outcome === "win" || outcome === "loss") this.encounterFinale(outcome);
     const p = this.cur();
+    const c = this.cells[p.pos];
+    // A human win that is followed by the collect-clues modal keeps the stamp
+    // at the top of the screen (the modal box would hide a board-pinned
+    // banner); a win with no clue card or item dispensed pins the stamp over
+    // the player's spot on the 3D board instead.
+    const dispenseModal = outcome === "win" && !p.ai && !cardLost && p.alive && !this._bridgePending && !!c.landmark;
+    if (outcome === "win" || outcome === "loss") this.encounterFinale(outcome, dispenseModal);
     // A won signature location encounter stays beaten for this player: it never
     // repeats if they return to that location.
     if (outcome === "win" && this._lastLocCard && this._lastLocCard._owner === p) {
       p.beaten.add(this._lastLocCard._locKey);
       this._lastLocCard = null;
     }
-    const c = this.cells[p.pos];
     this.state = "clue";
     this.hideButtons();
     if (this.brainBonus && cardLost) this.brainBonus = 0;
@@ -2478,6 +2495,7 @@ export class Game {
     p.hand = p.hand.filter(c => c.group !== "tape");
     this.specialAvail.tape = true;
     this.scene.setBadge(p.id, false);
+    this.scene.setPieceOut(p.id); // crossed-out name plate on the 3D board
     p.alive = false;
     U.log(`🎺 THE TAPE WAS SWITCHED — ${p.name} escapes with a decoy!`, "warn");
     this.announce(`🎺 <b>THE TAPE WAS SWITCHED!</b> ${p.name} slips away with a decoy — the real tape is still out there. The game goes on.`, "warn");

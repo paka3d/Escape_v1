@@ -34,6 +34,8 @@ function roundRectPath(g, x, y, w, h, r) {
 }
 /* single knob for in-scene text bubble size (world units per canvas pixel) */
 const BUBBLE_SCALE = 0.020;
+/* red used to strike out eliminated players' name plates on the board */
+const STRIKE_COLOR = "#ff5a4a";
 /* How strongly the landmark buildings glow by their own baked textures.
    The night scene lights them dimly otherwise; using each building's
    base-colour map as its emissive map makes them self-lit (bright texture
@@ -56,6 +58,16 @@ function textSprite(text, opts = {}) {
   g.font = `${font} ${size}px "Arial Black", Arial, sans-serif`;
   g.fillStyle = color; g.textAlign = "center"; g.textBaseline = "middle";
   g.fillText(text, c.width / 2, c.height / 2 + 2);
+  if (opts.strike) {
+    // cross the name out: a thick red line through the text
+    const tw = g.measureText(text).width;
+    g.strokeStyle = STRIKE_COLOR;
+    g.lineWidth = Math.max(3, size / 7);
+    g.beginPath();
+    g.moveTo(c.width / 2 - tw / 2 - 6, c.height / 2 + 2);
+    g.lineTo(c.width / 2 + tw / 2 + 6, c.height / 2 + 2);
+    g.stroke();
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false });
@@ -555,7 +567,8 @@ export class Scene3D {
       new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03;
     g.add(ring);
-    const plate = textSprite(name, { size: 20, pad: 8, scale: BUBBLE_SCALE, color: "#" + new THREE.Color(colorHex).getHexString() });
+    const plateOpts = { size: 20, pad: 8, scale: BUBBLE_SCALE, color: "#" + new THREE.Color(colorHex).getHexString() };
+    const plate = textSprite(name, plateOpts);
     plate.position.y = 2.5;
     g.add(plate);
     const badge = textSprite("★ PRESIDENT / TAPE", { size: 16, pad: 6, scale: BUBBLE_SCALE, color: "#ffd97a", border: "#ffd97a" });
@@ -563,7 +576,7 @@ export class Scene3D {
     badge.visible = false;
     g.add(badge);
     this.scene.add(g);
-    this.pieces.set(id, { group: g, ring, badge, body });
+    this.pieces.set(id, { group: g, ring, badge, body, plate, plateText: name, plateOpts });
     return this.pieces.get(id);
   }
   setPiecePos(id, cellIndex, y) {
@@ -587,6 +600,21 @@ export class Scene3D {
   setBadge(id, visible) {
     const p = this.pieces.get(id);
     if (p) p.badge.visible = visible;
+  }
+  /* Cross out an eliminated player's name plate on the board (solo: the CPU
+     bosses) so it is obvious at a glance that they are no longer active. */
+  setPieceOut(id) {
+    const p = this.pieces.get(id);
+    if (!p || p.plateOut) return;
+    p.plateOut = true;
+    const struck = textSprite(p.plateText, { ...p.plateOpts, strike: true });
+    struck.position.copy(p.plate.position);
+    const oldMap = p.plate.material.map;
+    p.group.remove(p.plate);
+    p.plate.material.dispose();
+    if (oldMap) oldMap.dispose();
+    p.group.add(struck);
+    p.plate = struck;
   }
 
   /* ---------- highlighting ----------
