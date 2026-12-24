@@ -336,14 +336,19 @@
   .enc-loc-x { width: 100%; -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.25) 14%, rgba(0,0,0,0.7) 32%, #000 50%); mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.25) 14%, rgba(0,0,0,0.7) 32%, #000 50%); }
   .enc-loc-y { -webkit-mask-image: linear-gradient(180deg, #000 55%, rgba(0,0,0,0.45) 78%, transparent 96%); mask-image: linear-gradient(180deg, #000 55%, rgba(0,0,0,0.45) 78%, transparent 96%); }
   .enc-loc { display: block; width: 100%; height: auto; }
-  .enc-char { display: block; width: 54%; height: auto; margin-top: 0; margin-left: 10px; border: 1px solid var(--panel-line); border-radius: 6px; }
-  /* tuck the character art under the location render only when one is present */
-  .enc-media.has-loc .enc-char { margin-top: -34px; }
+  /* Character art is sized by HEIGHT, not width: the encounter art comes in
+     mixed aspect ratios (landscape and portrait sprites), and a fixed height
+     keeps every portrait the same visual scale next to the location render,
+     whatever the source image's proportions are. Width follows the aspect. */
+  .enc-char { display: block; height: 190px; width: auto; margin-top: 0; margin-left: 10px; border: 1px solid var(--panel-line); border-radius: 6px; }
+  /* tuck the character art under the location render only when one is present —
+     a deep overlap so the portrait reads as pinned onto the collage */
+  .enc-media.has-loc .enc-char { margin-top: -70px; }
   @media (max-width: 560px) {
     .enc-body { flex-direction: column; }
     .enc-media { width: 100%; }
-    .enc-char { width: 46%; }
-    .enc-media.has-loc .enc-char { margin-top: -26px; }
+    .enc-char { height: 150px; }
+    .enc-media.has-loc .enc-char { margin-top: -50px; }
   }
 
   /* ============ CHOPPER CLIP (helicopter easter egg) ============

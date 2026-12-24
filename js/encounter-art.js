@@ -31,9 +31,9 @@ const LOCATION_ART = {
 
 /* Character art — keyed by encounter card name. */
 const CHARACTER_ART = {
-  [norm("DARIO")]:        "assets/Encounter_FPO_Art/Dario.PNG",
-  [norm("SAM")]:          "assets/Encounter_FPO_Art/Sam.PNG",
-  [norm("ELON")]:         "assets/Encounter_FPO_Art/Elon.PNG",
+  [norm("DARIO")]:        "assets/Encounter_FPO_Art/dario2_PC.PNG",
+  [norm("SAM")]:          "assets/Encounter_FPO_Art/sam2_PC.PNG",
+  [norm("MUSK")]:         "assets/Encounter_FPO_Art/Musk_PC.PNG",
   [norm("ROOFTOP GANG")]: "assets/Encounter_FPO_Art/Rooftop Snipers.PNG",
   // The four remaining gang renders (Armed Thugs / Thugs / Thugs_2 /
   // Dukes private army) are intentionally unmapped for now — tell me which

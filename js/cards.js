@@ -89,7 +89,7 @@ export const LOCATION_ENCOUNTERS = {
     { name: "DARIO", avoid: 5, befriend: 4, combat: 4, text: "Another failed tech-startup founder, also convicted of defrauding investors and helping destabilize the U.S. economy in 1995. He runs a clandestine A.I. lab out of the old trading pit, defying the worldwide research ban." },
   ],
   "CITY HALL": [
-    { name: "ELON", avoid: 5, befriend: 5, combat: 5, text: "The once-famous entrepreneur, inventor, and con artist. He wanted to conquer Mars, but ended up behind bars after defrauding investors and helping crash the 1995 economy. He holds court at City Hall with a small, loyal cult of followers." },
+    { name: "MUSK", avoid: 5, befriend: 5, combat: 5, text: "The once-famous entrepreneur, inventor, and con artist. He wanted to conquer Mars, but ended up behind bars after defrauding investors and helping crash the 1995 economy. He holds court at City Hall with a small, loyal cult of followers." },
   ],
   "HOSPITAL": [
     { name: "INSANE INMATES", avoid: 5, befriend: 5, combat: 5, text: "A gang of the hospital's insane inmates has broken loose from the wards. They answer only to The Duke." },
