@@ -351,16 +351,17 @@
     .enc-media.has-loc .enc-char { margin-top: -50px; }
   }
   /* Phone/tablet PORTRAIT: keep the description card on the left with the
-     image pair beside it — one row, no scrolling to see the art. The location
-     render flexes to fill the column and the portrait overlaps its right edge
-     (the two read side by side); both are scaled down so the pair stays next
-     to the card. */
+     image pair beside it — one row, no scrolling to see the art. The portrait
+     sits FIRST (left) and overlaps the location render's edge with the
+     portrait in front; the location render is height-boxed (cover-cropped)
+     so the pair fills the right column at a readable size. */
   @media (max-width: 900px) and (orientation: portrait) {
     .enc-body { flex-direction: row; gap: 10px; }
-    .enc-media { flex-direction: row; align-items: center; width: auto; flex: 1; min-width: 0; }
+    .enc-media { flex-direction: row-reverse; align-items: flex-start; width: auto; flex: 1; min-width: 0; }
     .enc-loc-x { width: auto; flex: 1 1 auto; min-width: 0; }
-    .enc-char { height: 120px; margin-top: 0; margin-left: -16px; }
-    .enc-media.has-loc .enc-char { margin-top: 0; margin-left: -16px; }
+    .enc-loc { height: 110px; object-fit: cover; }
+    .enc-char { height: 150px; margin: 0 -40px 0 0; position: relative; z-index: 1; }
+    .enc-media.has-loc .enc-char { margin: 0 -40px 0 0; }
   }
 
   /* ============ CHOPPER CLIP (helicopter easter egg) ============
