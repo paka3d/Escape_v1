@@ -831,6 +831,30 @@ export class Game {
     if (this.hasCard(p, c => c.special === "cabbie")) return "CABBIE";
     return null;
   }
+
+  /* Human-readable tank state (car window status line). */
+  gasLine(p) {
+    const car = p.hand.find(c => c.group === "car");
+    if (car) return `Tank: ${Math.max(0, Math.min(10, car.gas ?? 10))}/10 drives left.`;
+    if (this.hasCard(p, c => c.special === "cabbie")) return "Cabbie's cab: unlimited gas.";
+    return "";
+  }
+
+  /* Every drive burns one tank segment; Cabbie's cab never runs dry. When the
+     tank hits empty the car card leaves play for good — no longer available. */
+  consumeGas(p, src) {
+    if (src === "CABBIE") return;
+    const card = p.hand.find(c => c.group === "car");
+    if (!card) return;
+    card.gas = Math.max(0, Math.min(10, (card.gas ?? 10) - 1));
+    this.playerPanel(p);
+    if (card.gas === 0) {
+      p.hand = p.hand.filter(c => c !== card);
+      U.log(`${CAR_ICON} <b>${p.name}</b> runs the tank dry — the CAR card is out of the game.`, "bad");
+      this.announce(`<b style="color:${p.css}">${p.name}</b> runs the tank dry — the CAR card is gone for good.`, "bad");
+      this.playerPanel(p);
+    }
+  }
   /* A human player may open the car window when it is their turn and the
      car hasn't been used yet (before the encounter phase). */
   canDrive(p) {
@@ -851,7 +875,8 @@ export class Game {
     if (!landmarks.length) { U.log("There are no main locations on the board to drive to.", "warn"); return; }
 
     let sel = null;
-    const statusEl = U.el("div", { class: "car-status dim", text: "Hover a white square to see its name — click one to choose your destination." });
+    const gl = this.gasLine(p);
+    const statusEl = U.el("div", { class: "car-status dim", text: `${gl ? gl + " — " : ""}Hover a white square to see its name — click one to choose your destination.` });
     const driveBtn = U.el("button", { class: "btn gold big", html: `${CAR_ICON} DRIVE`, disabled: "" });
     const onPick = (c) => {
       if (!c || c.index === p.pos) return;         // you're already standing here
@@ -942,6 +967,7 @@ export class Game {
     const from = p.pos;
     const dest = this.cells[destIdx];
     const src = this.carSource(p) || "CAR";
+    this.consumeGas(p, src);
     this.hideModal();
     this.hideTip();
     this.state = "anim";
@@ -1027,6 +1053,7 @@ export class Game {
     const from = p.pos;
     const dest = this.cells[destIdx];
     const src = this.carSource(p) || "CAR";
+    this.consumeGas(p, src);
     this.hideButtons();
     U.log(`${CAR_ICON} ${p.name} fires up the <b>${src}</b> — straight for <b>${dest.name}</b>!`, "good");
     const busted = this.carBustCells(from, destIdx);

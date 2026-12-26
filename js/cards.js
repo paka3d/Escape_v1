@@ -147,7 +147,10 @@ function buildClueDeck() {
   const tTriples = triples(); // an independent draw for the Tape side
   pTriples.forEach((t, i) => deck.push({ type: "clue", id: `cl-p-${i}`, name: "THE PRESIDENT IS AT", group: "president-clue", locations: t }));
   tTriples.forEach((t, i) => deck.push({ type: "clue", id: `cl-t-${i}`, name: "THE TAPE IS AT", group: "tape-clue", locations: t }));
-  for (let i = 0; i < 5; i++) deck.push({ type: "clue", id: `cl-car-${i}`, name: "CAR", group: "car", text: "Once per turn, click the CAR card to drive straight to ANY main clue location on the board — busting through dead ends on the way. You may never hold more than one car card — extra car cards are discarded immediately." });
+  // Car cards carry a fuel gauge: a full tank is 10 drives, but each card
+  // starts part-used (1–9, never full) — every drive burns a segment and the
+  // card leaves play for good when the tank is dry. Cabbie's cab is ∞.
+  for (let i = 0; i < 5; i++) deck.push({ type: "clue", id: `cl-car-${i}`, name: "CAR", group: "car", gas: 1 + Math.floor(Math.random() * 9), text: "Once per turn, click the CAR card to drive straight to ANY main clue location on the board — busting through dead ends on the way. A full tank holds 10 drives; this one starts part-used — watch the meter. You may never hold more than one car card — extra car cards are discarded immediately." });
   for (let i = 0; i < 4; i++) deck.push({ type: "clue", id: `cl-xb-${i}`, name: "CROSSBOW", group: "weapon", weapon: 2, text: "Weapon card. Adds +2 to your combat die roll. Only one weapon may be used in a fight." });
   for (let i = 0; i < 4; i++) deck.push({ type: "clue", id: `cl-club-${i}`, name: "CLUB", group: "weapon", weapon: 1, text: "Weapon card. Adds +1 to your combat die roll. Only one weapon may be used in a fight." });
   for (let i = 0; i < 5; i++) deck.push({ type: "clue", id: `cl-mol-${i}`, name: "MOLOTOV COCKTAIL", group: "weapon", weapon: 3, consumable: true, text: "Weapon card. Adds +3 to your combat die roll. May only be used once and must then be discarded." });

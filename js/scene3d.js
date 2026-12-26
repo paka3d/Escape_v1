@@ -9,6 +9,7 @@
    ============================================================ */
 import * as THREE from "three";
 import { OrbitControls } from "../assets/OrbitControls.js";
+import { GLTFLoader } from "../assets/GLTFLoader.js";
 import { BOARD, BRIDGES, pieceGroundY } from "./board.js";
 import { setupPostFX } from "./postfx.js";
 import { HeliAudio } from "./heli-audio.js";
@@ -250,22 +251,18 @@ function makePieceMesh(colorHex, hat) {
 }
 
 /* ---------- helicopter ---------- */
-function makeHelicopter() {
-  const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.8, 0.9), MATS.steel);
-  g.add(hull);
-  const cab = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), MATS.glass);
-  cab.position.set(0.75, -0.05, 0); cab.scale.set(1.2, 0.9, 1); g.add(cab);
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.28, 0.28), MATS.steel);
-  tail.position.set(-1.5, 0.1, 0); g.add(tail);
-  const rotor = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.05, 0.22), new THREE.MeshStandardMaterial({ color: 0x11131a, roughness: 0.6 }));
-  rotor.position.y = 0.55; g.add(rotor);
-  const tRotor = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.7, 0.18), new THREE.MeshStandardMaterial({ color: 0x11131a }));
-  tRotor.position.set(-2.25, 0.25, 0); g.add(tRotor);
-  const light = new THREE.Mesh(new THREE.ConeGeometry(1.6, 5, 12, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
-  light.rotation.x = Math.PI; light.position.y = -2.9; g.add(light);
-  return { group: g, rotor, tRotor };
+/* Chopper.glb template, fetched once and cloned per heli. */
+let _chopperTemplate = null;
+let _chopperLoading = null;
+function loadChopperTemplate() {
+  if (_chopperTemplate) return Promise.resolve(_chopperTemplate);
+  if (_chopperLoading) return _chopperLoading;
+  _chopperLoading = fetch("assets/Chopper.glb")
+    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
+    .then((buf) => new Promise((res, rej) => new GLTFLoader().parse(buf, "", (g) => res(g.scene), rej)))
+    .then((scene) => { _chopperTemplate = scene; return scene; })
+    .catch((err) => { _chopperLoading = null; throw err; });
+  return _chopperLoading;
 }
 
 /* ============================================================
@@ -351,8 +348,8 @@ export class Scene3D {
     this.buildSky();
     this.buildDiceTray();
 
-    // helis
-    this.helis = [makeHelicopter(), makeHelicopter()];
+    // helis — Chopper.glb model, cloned per heli; animated in tick()
+    this.helis = [this.makeChopperHeli(0), this.makeChopperHeli(1)];
     this.helis[1].group.scale.setScalar(0.85);
     this.helis.forEach(h => scene.add(h.group));
     // invisible click target per heli — a sphere bigger than the airframe so the
@@ -912,6 +909,54 @@ export class Scene3D {
 
   hideDice() { this.dice.forEach(d => d.visible = false); }
 
+  /* ---------- helicopters ---------- */
+  /* One patrol heli built from the Chopper.glb template (fetched once, cloned
+     per heli). The clone is wrapped in a yaw pivot so the model's nose (which
+     points along -Z in its own space) faces +X, matching the flight code's
+     heading formula. Rotor spin axes are read off the geometry (the thin axis
+     of each rotor mesh), the red lights blink per-heli out of phase, and the
+     spotlight cone gets the dithered-alpha treatment plus a yaw sweep pivot. */
+  makeChopperHeli(i) {
+    const g = new THREE.Group();
+    const h = { group: g, rotor: null, tRotor: null, red: null, conePivot: null,
+      phase: i * 2.1, rotorAxis: "z", tRotorAxis: "x" };
+    loadChopperTemplate().then((tpl) => {
+      const clone = tpl.clone(true);
+      const pivot = new THREE.Group();
+      pivot.rotation.y = -Math.PI / 2; // nose -Z -> +X
+      pivot.add(clone);
+      g.add(pivot);
+      clone.updateMatrixWorld(true);
+      const find = (re) => { let f = null; clone.traverse((o) => { if (!f && re.test(o.name || "")) f = o; }); return f; };
+      h.rotor = find(/^Main_Rotor$/i);
+      h.tRotor = find(/^Back_Rotor$/i);
+      h.red = find(/^Red_Lights$/i);
+      const cone = find(/^SpotLight_Cone$/i);
+      // spin axis = the geometry's thin axis (blades span two axes, thin in one)
+      const thinAxis = (o) => {
+        if (!o || !o.isMesh || !o.geometry) return null;
+        o.geometry.computeBoundingBox();
+        const s = o.geometry.boundingBox.getSize(new THREE.Vector3());
+        return "xyz"[[s.x, s.y, s.z].indexOf(Math.min(s.x, s.y, s.z))];
+      };
+      h.rotorAxis = thinAxis(h.rotor) || "z";
+      h.tRotorAxis = thinAxis(h.tRotor) || "x";
+      // per-heli material clone so the two red lights blink out of phase
+      if (h.red) h.red.traverse((o) => { if (o.isMesh && o.material) o.material = o.material.clone(); });
+      // spotlight cone: plain blended transparency — the glTF's own alphaMode
+      // (the dithered cutout read noisy on it) — plus a yaw sweep pivot for the
+      // scanning motion
+      if (cone) {
+        const cp = new THREE.Group();
+        if (cone.parent) cone.parent.add(cp);
+        cp.add(cone);
+        h.conePivot = cp;
+      }
+      clone.traverse((o) => { if (o.isMesh && o !== cone) o.castShadow = true; });
+    }).catch((err) => console.warn("[scene] Chopper.glb failed to load — helicopters stay invisible:", err));
+    return h;
+  }
+
   /* ---------- frame loop ---------- */
   tick() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
@@ -923,6 +968,8 @@ export class Scene3D {
     // just outside the containment wall (wall spans x ±51.7, z ±24.6), skimming
     // low to scan the water for small boats trying to cross and escape
     this.helis.forEach((h, i) => {
+      // concentric patrol rings over the water, outside the containment wall and
+      // clear of each other (different radii + heights) — no collisions
       const rx = i ? 60 : 56;   // keeps ~4–8u of clearance off the wall
       const rz = i ? 33 : 29;
       const sp = i ? -0.13 : 0.16; // slower than before
@@ -930,8 +977,10 @@ export class Scene3D {
       h.group.position.set(1.6 + Math.cos(a) * rx, 9 + i * 3 + Math.sin(t * 0.5 + i) * 0.5, Math.sin(a) * rz);
       const dx = -Math.sin(a) * rx * Math.sign(sp), dz = Math.cos(a) * rz * Math.sign(sp);
       h.group.rotation.y = Math.atan2(-dz, dx);
-      h.rotor.rotation.y += dt * 22;
-      h.tRotor.rotation.x += dt * 30;
+      if (h.rotor) h.rotor.rotation[h.rotorAxis] += dt * 22;
+      if (h.tRotor) h.tRotor.rotation[h.tRotorAxis] += dt * 30;
+      if (h.red) h.red.visible = ((t * 1.4 + h.phase) % 1) < 0.55; // blink on/off
+      if (h.conePivot) h.conePivot.rotation.y = Math.sin(t * 0.45 + h.phase) * 0.35; // scanning sweep
     });
     // bridge mine lights blink
     BRIDGES.forEach((b, bi) => { (b.lights || []).forEach((l, i) => { l.material.emissiveIntensity = (Math.sin(t * 5 + i + bi) > 0) ? 2.2 : 0.3; }); });

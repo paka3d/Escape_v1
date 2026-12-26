@@ -104,6 +104,21 @@ export const U = {
     if (card.name === "CAR") lines.push(`<div class="dim">Drive straight to any main clue location — once per turn. It busts through dead ends. Never hold more than one.</div>`);
     return lines.join("") || `<div class="cbody">${card.text || ""}</div>`;
   },
+  /* Fuel meter for car cards: ten segments = ten drives; Cabbie's cab is ∞.
+     Lives on the card face (hand tile + click-through modal) so the tank is
+     always visible where the car card lives. */
+  gasRow(card) {
+    if (card.group !== "car" && card.special !== "cabbie") return "";
+    const unlimited = card.special === "cabbie";
+    const gas = unlimited ? 10 : Math.max(0, Math.min(10, card.gas ?? 10));
+    let cells = "";
+    for (let i = 0; i < 10; i++) {
+      cells += `<span class="gas-cell${i < gas ? " on" : ""}${gas <= 3 && i < gas ? " low" : ""}"></span>`;
+    }
+    const lbl = unlimited ? "GAS ∞ — UNLIMITED" : `GAS ${gas}/10`;
+    return `<div class="card-gas">${cells}<span class="gas-lbl">${lbl}</span></div>`;
+  },
+
   cardEl(card, opts = {}) {
     // Bridge maps and the President/Tape clue cards drop the branding footer —
     // they read cleaner without it.
@@ -114,6 +129,7 @@ export const U = {
         <div class="card-tag">${U.cardTag(card)}</div>
         <div class="card-name">${card.name}</div>
         <div class="card-body">${U.cardBody(card)}</div>
+        ${U.gasRow(card)}
         <div class="card-foot">ESCAPE FROM NEW YORK</div>`,
     });
     if (opts.onClick) face.addEventListener("click", opts.onClick);

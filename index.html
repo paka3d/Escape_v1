@@ -186,6 +186,12 @@
   /* Hand tiles show only tag + name (plus clue locations): descriptions, stat
      rows and hint lines live in the click-through modal, one click away */
   .hand .card .cbody, .hand .card .statrow, .hand .card .dim { display: none; }
+  /* Car fuel meter on the car card: ten segments = ten drives (Cabbie: ∞) */
+  .card-gas { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 6px 0 2px; }
+  .gas-cell { flex: 1 0 6px; min-width: 6px; height: 7px; background: #232a38; border-radius: 1px; }
+  .gas-cell.on { background: linear-gradient(180deg, #f3d98b, #d9a520); }
+  .gas-cell.on.low { background: linear-gradient(180deg, #ff8080, #ff5a4a); }
+  .gas-lbl { flex-basis: 100%; margin-top: 3px; font-family: "Arial Black", Arial; font-size: 9.5px; letter-spacing: 1.5px; color: var(--dim); }
   .hand-empty { color: var(--dim); font-size: 12px; font-style: italic; }
 
   #phase-buttons {
